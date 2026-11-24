@@ -644,11 +644,12 @@ describe("text editing", () => {
 
   it("types with the text tool, IME text included, and shows the text while editing", async () => {
     expect(ink(frame(), 400, 90, 500, 130)).toBe(0);
-    // t, a click, Shift+h, i, Space, then 中文 committed by an input method.
+    // t, a click, Shift+h, i, Space, then 中文 committed by an input method, which kitty
+    // reports as text with key code 0.
     await drive(
       `${key(116)}${click(400, 100)}\x1b[57441;2u\x1b[104;2;72u\x1b[104;2:3u\x1b[57441;1:3u`,
     );
-    await drive(`${typed("i ")}中文`);
+    await drive(`${typed("i ")}\x1b[0;;20013:25991u`);
     // Both the Latin letters and the Chinese characters are on screen before editing ends.
     expect(ink(frame(), 400, 95, 425, 130)).toBeGreaterThan(30);
     expect(ink(frame(), 435, 95, 470, 130)).toBeGreaterThan(30);
@@ -721,6 +722,55 @@ describe("dark frames", () => {
       expect(pixel(dark?.() as Frame, 0, 0)[3]).toBe(0);
     } finally {
       await Promise.all(views.map((view) => view.close()));
+    }
+  });
+});
+
+describe("the caret", () => {
+  it("sits at the end of the typed text, not inside it", async () => {
+    const scale = 2;
+    const fresh = await NativeEditor.open({
+      scene: null,
+      viewport: { width: 800, height: 500, scale },
+      webDir: "dist/web",
+      transparent: true,
+    });
+    try {
+      let last: Buffer = Buffer.alloc(0);
+      let width = 0;
+      await fresh.onFrame((frame) => {
+        if (frame.format !== "rgba") return;
+        last = Buffer.from(frame.data);
+        width = frame.width;
+      });
+      const type = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await fresh.input(event);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      };
+      await type("\x1b[114u\x1b[114;1:3u\x1b[<0;601;501M\x1b[<32;1201;701M\x1b[<0;1201;701m");
+      await type(
+        "\x1b[27u\x1b[27;1:3u\x1b[<0;901;601M\x1b[<0;901;601m\x1b[<0;901;601M\x1b[<0;901;601m",
+      );
+      await type([..."test"].map((c) => `\x1b[${c.codePointAt(0)}u`).join(""));
+      const editing = last;
+      await type("\x1b[27u\x1b[27;1:3u");
+      const finished = last;
+      // Pixels that change when editing ends are the caret; the rest is the label's text.
+      const caret: number[] = [];
+      const ink: number[] = [];
+      for (let y = 560; y < 640; y++) {
+        for (let x = 700; x < 1100; x++) {
+          const at = (y * width + x) * 4;
+          if (editing[at + 3] !== finished[at + 3]) caret.push(x);
+          if ((finished[at + 3] ?? 0) > 128) ink.push(x);
+        }
+      }
+      const caretX = caret.reduce((sum, x) => sum + x, 0) / caret.length;
+      const offset = (caretX - Math.max(...ink)) / scale;
+      expect(offset).toBeGreaterThan(-0.5);
+      expect(offset).toBeLessThan(3);
+    } finally {
+      await fresh.close();
     }
   });
 });

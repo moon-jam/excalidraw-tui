@@ -431,7 +431,8 @@ export class NativeEditor implements Editor {
     );
     context.rotate(element.angle);
     context.translate(-element.width / 2, -element.height / 2);
-    context.font = `${element.fontSize}px ${area.style.fontFamily}`;
+    // This canvas is not one of Excalidraw's, so its font names are not expanded for it.
+    context.font = expandFont(`${element.fontSize}px ${area.style.fontFamily}`);
     context.fillStyle = element.strokeColor;
     let lineStart = 0;
     for (const [index, line] of element.text.split("\n").entries()) {
