@@ -212,8 +212,12 @@ export class NativeEditor implements Editor {
     if (scene.canvas.width !== width || scene.canvas.height !== height) {
       Object.assign(scene.canvas, { width, height });
     }
-    scene.clearRect(0, 0, width, height);
-    for (const layer of layers) scene.drawImage(layer as HTMLCanvasElement, 0, 0);
+    // The bottom layer replaces what was there, which saves clearing and blending it.
+    for (const [index, layer] of layers.entries()) {
+      scene.globalCompositeOperation = index === 0 ? "copy" : "source-over";
+      scene.drawImage(layer as HTMLCanvasElement, 0, 0);
+    }
+    scene.globalCompositeOperation = "source-over";
     this.drawCaret(scene);
     const { data } = scene.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
