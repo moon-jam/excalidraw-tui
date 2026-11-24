@@ -31,7 +31,7 @@ The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) sa
 | `--browser PATH` | A Chromium-based browser to use instead of Google Chrome. Also read from `EXCALIDRAW_TUI_BROWSER` |
 | `--native`       | Run Excalidraw inside excalidraw-tui instead of Chrome. See below                                 |
 
-Export a drawing to PNG without opening the editor:
+Export a drawing to PNG without opening the editor. Export runs Excalidraw's own export inside excalidraw-tui, as `--native` does, so it needs no browser and writes the same bytes each time:
 
 ```bash
 excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2

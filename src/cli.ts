@@ -3,12 +3,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Interrupted, run } from "./app.ts";
-import { ChromeEditor } from "./editor.ts";
+import { NativeEditor } from "./native.ts";
 import { readScene } from "./scene.ts";
 
 const USAGE = `Usage:
   excalidraw-tui [--scale N] [--browser PATH | --native] <file.excalidraw>
-  excalidraw-tui export <file.excalidraw> --out <file.png> [--scale N] [--browser PATH]
+  excalidraw-tui export <file.excalidraw> --out <file.png> [--scale N]
 
 Edits the drawing in the kitty terminal with the real Excalidraw editor, which runs in a
 headless Chrome on 127.0.0.1. Ctrl+S saves, Ctrl+Q quits. The file is created on the first
@@ -20,12 +20,11 @@ menu, the library, and inserting images are left out.`;
 
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "web");
 
-export async function exportPng(input: string, output: string, scale: number, browser?: string) {
-  const editor = await ChromeEditor.open({
+export async function exportPng(input: string, output: string, scale: number) {
+  const editor = await NativeEditor.open({
     scene: readScene(input),
     viewport: { width: 800, height: 600, scale: 1 },
     webDir,
-    browser,
   });
   try {
     writeFileSync(output, await editor.exportPng(scale));
@@ -55,7 +54,7 @@ async function main(argv: string[]): Promise<void> {
   if (positionals[0] === "export") {
     const input = positionals[1];
     if (!input || !values.out) throw new Error(USAGE);
-    await exportPng(input, values.out, scale ?? 2, values.browser);
+    await exportPng(input, values.out, scale ?? 2);
     return;
   }
   const file = positionals[0];

@@ -23,7 +23,7 @@ excalidraw-tui shows the real Excalidraw editor inside the kitty terminal. It do
 
 ## Saving
 
-Ctrl+S (or Cmd+S) calls `window.tui.serialize()`, which uses Excalidraw's own `serializeAsJSON`, and `writeScene()` in `src/scene.ts` writes a sibling file and renames it over the drawing, so a crash never leaves half a file. The terminal view draws a transparent background so the drawing sits on the terminal's own background; saving and exporting write the drawing's original `viewBackgroundColor` instead.
+Ctrl+S (or Cmd+S) calls `window.tui.serialize()`, which uses Excalidraw's own `serializeAsJSON`, and `writeScene()` in `src/scene.ts` writes a sibling file and renames it over the drawing, so a crash never leaves half a file. The terminal view draws a transparent background so the drawing sits on the terminal's own background; saving and exporting write the drawing's original `viewBackgroundColor` instead. `excalidraw-tui export` opens the drawing in `NativeEditor` without a terminal and calls `window.tui.exportPng()`, which runs Excalidraw's `exportToBlob`; @napi-rs/canvas encodes the PNG.
 
 ## Start and exit
 
@@ -64,6 +64,6 @@ The native editor leaves out the main menu, the library, inserting images, and t
 | viewport             | The editor page's size in CSS pixels: the terminal minus the status line, divided by the scale                        |
 | kitty keyboard mode  | The terminal mode where every key arrives as `CSI code ; modifiers : event u`, with separate press and release events |
 | SGR pixel mouse mode | The terminal mode where mouse events arrive as `CSI < button ; x ; y M` with x and y in pixels                        |
-| bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`, `activeTool()`, `setTool()`, `editingText()`     |
+| bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`, `editingText()`                                  |
 | native editor        | `NativeEditor` in `src/native.ts`: Excalidraw in a jsdom window in the CLI's process, chosen with `--native`          |
 | overlay              | `Overlay` in `src/ui.ts`: Excalidraw's HTML controls, placed and drawn into the native editor's frames                |

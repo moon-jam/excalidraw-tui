@@ -31,7 +31,7 @@ npm 安裝時會順便 build 好 CLI。要開發 excalidraw-tui 本身的話，�
 | `--browser PATH` | 改用指定的 Chromium 系瀏覽器，不用 Google Chrome。也可以用 `EXCALIDRAW_TUI_BROWSER` 設定 |
 | `--native`       | 在 excalidraw-tui 裡面直接執行 Excalidraw，不用 Chrome。見下一節                         |
 
-不開編輯器，直接把圖匯出成 PNG：
+不開編輯器，直接把圖匯出成 PNG。匯出和 `--native` 一樣在 excalidraw-tui 裡用 Excalidraw 自己的匯出功能，所以不需要瀏覽器，每次寫出的檔案都一模一樣：
 
 ```bash
 excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2

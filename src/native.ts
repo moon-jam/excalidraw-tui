@@ -99,6 +99,13 @@ export class NativeEditor implements Editor {
     return this.window.tui?.version() ?? 0;
   }
 
+  // The drawing as a PNG at scale, with its background, drawn by Excalidraw's own export.
+  async exportPng(scale: number): Promise<Buffer> {
+    const base64 = await this.window.tui?.exportPng(scale);
+    if (!base64) throw new Error("The editor is gone, so there is nothing to export.");
+    return Buffer.from(base64, "base64");
+  }
+
   async onFrame(listener: (frame: Frame) => void): Promise<void> {
     this.frameListener = listener;
     this.lastPixels = undefined;

@@ -1,4 +1,5 @@
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -242,6 +243,34 @@ describe("saving from the native editor", () => {
     } finally {
       await view.close();
     }
+  });
+});
+
+describe("export", () => {
+  it("writes the same PNG every time, at the scale asked for, on the drawing's background", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "export-"));
+    const exportTo = (name: string) => {
+      const out = join(dir, name);
+      execFileSync("node", [
+        "dist/cli.js",
+        "export",
+        "tests/fixtures/one-box.excalidraw",
+        "--out",
+        out,
+        "--scale",
+        "2",
+      ]);
+      return readFileSync(out);
+    };
+    const [first, second] = [exportTo("a.png"), exportTo("b.png")];
+    expect(first.equals(second)).toBe(true);
+    // The 160x80 box with Excalidraw's 10 pixel export padding, at scale 2.
+    expect([first.readUInt32BE(16), first.readUInt32BE(20)]).toEqual([360, 200]);
+    const { loadImage, createCanvas } = await import("@napi-rs/canvas");
+    const image = await loadImage(first);
+    const context = createCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    expect([...context.getImageData(0, 0, 1, 1).data]).toEqual([255, 255, 255, 255]);
   });
 });
 
