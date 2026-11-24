@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import type { DOMWindow } from "jsdom";
 import type { Editor, EditorOptions, Frame, Viewport } from "./editor.ts";
+import { expandFont, registerFonts } from "./fonts.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import { Overlay } from "./ui.ts";
 
@@ -186,7 +187,7 @@ export class NativeEditor implements Editor {
     if (!this.dirty || !this.frameListener) return;
     this.dirty = false;
     const layers = [...this.window.document.querySelectorAll("canvas.excalidraw__canvas")];
-    const { width, height } = layers[0] as HTMLCanvasElement;
+    const { width = 0, height = 0 } = (layers[0] as HTMLCanvasElement | undefined) ?? {};
     if (!width || !height) return;
     const context = this.composite;
     if (context.canvas.width !== width || context.canvas.height !== height) {
@@ -268,8 +269,10 @@ export class NativeEditor implements Editor {
     const init = { ...this.pointer(event), ...pointer, button, pressure: this.buttons ? 0.5 : 0 };
     const detail = this.lastPress.count;
     target.dispatchEvent(new PointerEvent(`pointer${event.action}`, init));
-    target.dispatchEvent(new MouseEvent(`mouse${event.action}`, { ...init, detail }));
+    const mouse = new MouseEvent(`mouse${event.action}`, { ...init, detail, cancelable: true });
+    target.dispatchEvent(mouse);
     if (event.action === "down") {
+      if (!mouse.defaultPrevented) this.moveFocus(target);
       this.slide(target, at.x);
       if (event.button === "right") {
         this.overlay.menuAt = at;
@@ -281,6 +284,15 @@ export class NativeEditor implements Editor {
     if (target !== over) return;
     target.dispatchEvent(new MouseEvent("click", { ...init, detail }));
     if (detail === 2) target.dispatchEvent(new MouseEvent("dblclick", { ...init, detail }));
+  }
+
+  // A press moves the focus as in a browser: into a text input such as the color picker's hex
+  // code, or out of one. Excalidraw's text editor handles its own focus.
+  private moveFocus(target: Element): void {
+    const { document, HTMLInputElement } = this.window;
+    const focused = document.activeElement;
+    if (target instanceof HTMLInputElement && this.editable(target)) target.focus();
+    else if (focused instanceof HTMLInputElement && focused !== target) focused.blur();
   }
 
   // A press or drag on a range input (the opacity slider) sets its value from the pointer, as a
@@ -596,50 +608,6 @@ type Page = {
   onPaint(listener: () => void): void;
 };
 
-let fontsRegistered = false;
-// Excalidraw's fonts come as WOFF2 files that each hold one range of characters, which a
-// browser picks by unicode-range. Skia uses one file per family name, so each file gets a name
-// of its own, and a family in ctx.font becomes the list of its files; Skia then takes each
-// character from the first file that has it.
-const CHUNKS = new Map<string, string>();
-// Folders in Excalidraw's dist/prod/fonts and the family names Excalidraw asks for.
-const FAMILY_DIRS: Record<string, string> = {
-  Cascadia: "Cascadia",
-  ComicShanns: "Comic Shanns",
-  Excalifont: "Excalifont",
-  Liberation: "Liberation Sans",
-  Lilita: "Lilita One",
-  Nunito: "Nunito",
-  Virgil: "Virgil",
-  Xiaolai: "Xiaolai",
-};
-function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: string) {
-  // Excalidraw's UI font, one file per weight.
-  for (const file of readdirSync(join(dir, "Assistant"))) {
-    canvas.GlobalFonts.registerFromPath(join(dir, "Assistant", file), "Assistant");
-  }
-  for (const [folder, family] of Object.entries(FAMILY_DIRS)) {
-    const names = readdirSync(join(dir, folder)).map((file, index) => {
-      const name = `${family} ${index}`;
-      canvas.GlobalFonts.registerFromPath(join(dir, folder, file), name);
-      return `"${name}"`;
-    });
-    CHUNKS.set(family, names.join(", "));
-  }
-}
-const expanded = new Map<string, string>();
-function expandFont(font: string): string {
-  let out = expanded.get(font);
-  if (out === undefined) {
-    out = font;
-    for (const [family, names] of CHUNKS) {
-      out = out.replace(new RegExp(`(?<=^|[\\s,])"?${family}"?(?=\\s*(,|$))`), names);
-    }
-    expanded.set(font, out);
-  }
-  return out;
-}
-
 async function openPage(options: EditorOptions): Promise<Page> {
   let jsdom: typeof import("jsdom");
   let canvas: typeof import("@napi-rs/canvas");
@@ -656,10 +624,7 @@ async function openPage(options: EditorOptions): Promise<Page> {
   // means every few frames, and marking Excalidraw's heap took more CPU than drawing.
   // Counting that memory in V8's global heap limit halved the CPU time of a drag.
   setFlagsFromString("--external-memory-accounted-in-global-limit");
-  if (!fontsRegistered) {
-    fontsRegistered = true;
-    registerFonts(canvas, join(options.webDir, "fonts"));
-  }
+  registerFonts(canvas, join(options.webDir, "fonts"));
   const dom = new jsdom.JSDOM('<!doctype html><body style="margin: 0"><div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -746,6 +711,8 @@ function stubBrowser(window: DOMWindow, size: Viewport, clipboard: Clipboard): v
     const { width, height } = size;
     return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height } as DOMRect;
   };
+  // Nothing scrolls without layout. Excalidraw's font list scrolls the chosen font into view.
+  window.Element.prototype.scrollIntoView = () => {};
   define(window.HTMLElement.prototype, {
     offsetWidth: () => size.width,
     clientWidth: () => size.width,

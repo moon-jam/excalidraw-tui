@@ -387,6 +387,7 @@ describe("Excalidraw's controls", () => {
     fontFamily: number;
     fontSize: number;
     textAlign: string;
+    text: string;
   };
   const saved = async () =>
     (JSON.parse(await view.serialize()).elements as (Saved & { isDeleted: boolean })[]).filter(
@@ -483,6 +484,48 @@ describe("Excalidraw's controls", () => {
     expect(level()).toBe("90%");
     await click(".reset-zoom-button");
     expect(level()).toBe("100%");
+  });
+
+  it("picks a color from the full palette and from a typed hex code", async () => {
+    await selectBox();
+    await click('[aria-label="Stroke"]');
+    await click('[data-testid="color-blue"]');
+    expect((await saved())[0]?.strokeColor).toBe("#1971c2");
+    // The picker stays open after a pick, as on excalidraw.com.
+    await click("input.color-picker-input");
+    const all = `\x1b[97;${command}u\x1b[97;${command}:3u`;
+    await drive(`${all}${[..."e8590c"].map((c) => key(c.codePointAt(0) ?? 0)).join("")}`);
+    expect((await saved())[0]?.strokeColor).toBe("#e8590c");
+    await drive(esc);
+  });
+
+  it("sets an arrow's arrowheads from the picker", async () => {
+    await drive(
+      `${esc}${key(97)}\x1b[<0;801;801M\x1b[<32;901;851M\x1b[<32;1001;901M\x1b[<0;1001;901m`,
+    );
+    await click('[aria-label="arrowhead_end"]');
+    await click('.picker [aria-label="Triangle"]');
+    expect((await saved()).at(-1)?.endArrowhead).toBe("triangle");
+  });
+
+  it("sets a text's font, size, and alignment", async () => {
+    const typed = [..."Hi"].map((c) => key(c.codePointAt(0) ?? 0)).join("");
+    await drive(`${esc}${esc}${key(116)}${at(900, 300)}${typed}${esc}`);
+    await click('[data-testid="fontSize-large"]');
+    await click('[data-testid="align-horizontal-center"]');
+    await click('[data-testid="font-family-show-fonts"]');
+    const nunito = [...internals().window.document.querySelectorAll(".dropdown-menu-item")].find(
+      (item) => item.textContent?.includes("Nunito"),
+    );
+    if (!nunito) throw new Error("the font list has no Nunito");
+    const box = internals().overlay.boxOf(nunito);
+    await drive(at(Math.round((box?.x ?? 0) + 40), Math.round((box?.y ?? 0) + 16)));
+    expect((await saved()).at(-1)).toMatchObject({
+      text: "Hi",
+      fontSize: 28,
+      textAlign: "center",
+      fontFamily: 6,
+    });
   });
 
   it("opens the context menu on a right-click and runs its items", async () => {

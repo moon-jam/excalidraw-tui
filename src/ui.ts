@@ -1,5 +1,6 @@
 import type { Canvas, Image as CanvasImage, SKRSContext2D } from "@napi-rs/canvas";
 import type { DOMWindow } from "jsdom";
+import { expandFont } from "./fonts.ts";
 
 // Excalidraw's controls are HTML: the toolbar, the properties panel, the zoom and undo buttons,
 // the context menu, and the pickers they open. jsdom keeps that HTML but has no layout and draws
@@ -28,6 +29,8 @@ type Item = {
   // The dark theme's color filter, which Excalidraw also applies to color swatches.
   filter?: string;
   checker?: boolean;
+  // A triangle filling the box and pointing left, for a popover's arrow.
+  arrow?: boolean;
   clip?: Box;
 };
 
@@ -53,6 +56,8 @@ const THEMES = {
     menuBorder: "#adb5bd", // --button-gray-3
     menuHover: "#339af0", // --select-highlight-color
     menuHoverText: "#ffffff", // --popup-bg-color
+    input: "#ffffff", // --input-bg-color
+    listSelected: "#e3e2fe", // --color-primary-light
     filter: undefined,
   },
   dark: {
@@ -75,6 +80,8 @@ const THEMES = {
     menuBorder: "#adb5bd",
     menuHover: "#339af0",
     menuHoverText: "#232329",
+    input: "#121212",
+    listSelected: "#4f4d6f",
     filter: "invert(93%) hue-rotate(180deg)",
   },
 };
@@ -113,6 +120,8 @@ export class Overlay {
   private hovered?: Element;
   private panelScroll = 0;
   private panelOverflow = 0;
+  private listScroll = 0;
+  private listOverflow = 0;
   private icons = new Map<string, CanvasImage>();
   private window: DOMWindow;
   private size: { width: number; height: number };
@@ -151,10 +160,14 @@ export class Overlay {
     this.layerDrawn = false;
     const document = this.window.document;
     const { width, height } = this.size;
-    this.items = [
+    const placed = [
       ...this.toolbar(document, width),
       ...this.panel(document, height),
       ...this.footer(document, height),
+    ];
+    this.items = [
+      ...placed,
+      ...this.popover(document, placed, height),
       ...this.contextMenu(document, width, height),
     ];
     return this.items;
@@ -188,6 +201,14 @@ export class Overlay {
 
   // Scroll the properties panel when the wheel turns over it. Returns whether it was over it.
   scroll(x: number, y: number, dy: number): boolean {
+    const list = this.layout().find((item) =>
+      item.element?.classList.contains("ScrollableList__wrapper"),
+    );
+    if (list && inside(list.box, x, y)) {
+      this.listScroll = Math.max(0, Math.min(this.listOverflow, this.listScroll + dy));
+      this.stale = true;
+      return true;
+    }
     const panel = this.layout().find((item) => item.element?.classList.contains("App-menu__left"));
     if (!panel || !inside(panel.box, x, y)) return this.elementAt(x, y) !== undefined;
     this.panelScroll = Math.max(0, Math.min(this.panelOverflow, this.panelScroll + dy));
@@ -222,7 +243,14 @@ export class Overlay {
     const fill = item.hover && this.hovered === item.element ? item.hover : item.fill;
     const shape = () => {
       context.beginPath();
-      context.roundRect(box.x, box.y, box.width, box.height, item.radius ?? 0);
+      if (item.arrow) {
+        context.moveTo(box.x + box.width, box.y);
+        context.lineTo(box.x, box.y + box.height / 2);
+        context.lineTo(box.x + box.width, box.y + box.height);
+        context.closePath();
+      } else {
+        context.roundRect(box.x, box.y, box.width, box.height, item.radius ?? 0);
+      }
     };
     for (const shadow of item.shadows ?? []) {
       // Shadows ignore the transform, so scale them by hand.
@@ -272,7 +300,7 @@ export class Overlay {
     }
     if (item.label) {
       const { label } = item;
-      context.font = label.font;
+      context.font = expandFont(label.font);
       context.fillStyle = label.color;
       context.textAlign = label.align ?? "left";
       context.textBaseline = "alphabetic";
@@ -311,7 +339,7 @@ export class Overlay {
   }
 
   private text(value: string, font: string): number {
-    this.measure.font = font;
+    this.measure.font = expandFont(font);
     return this.measure.measureText(value).width;
   }
 
@@ -445,6 +473,20 @@ export class Overlay {
         });
         x += 40;
       }
+      // The font picker's button, after a divider, on the row of the three font buttons.
+      const trigger = list.parentElement?.querySelector(":scope > div > button.properties-trigger");
+      if (trigger) {
+        const svg = trigger.querySelector("svg");
+        items.push({ box: { x: left + 119.5, y: y + 8, width: 1, height: 16 }, fill: t.divider });
+        items.push({
+          box: { x: left + 128, y, width: 32, height: 32 },
+          element: trigger,
+          fill: t.divider,
+          hover: t.hover,
+          radius: 8,
+          icon: svg ? { svg, color: t.text, size: 16 } : undefined,
+        });
+      }
       y += 36;
     };
     for (const row of column.children) {
@@ -460,7 +502,7 @@ export class Overlay {
           fill: t.divider,
         });
         const trigger = row.querySelector(".active-color");
-        if (trigger) items.push(...this.swatch(trigger, left + 150, y, 26));
+        if (trigger) items.push(...this.swatch(trigger, left + 150, y, 26, 5));
         y += 30;
       } else if (row.matches("fieldset")) {
         heading(row.querySelector("legend")?.textContent ?? "");
@@ -489,7 +531,7 @@ export class Overlay {
   }
 
   // A color swatch, and for the active top pick the ring 2px outside it.
-  private swatch(button: Element, x: number, y: number, size: number): Item[] {
+  private swatch(button: Element, x: number, y: number, size: number, radius = 4): Item[] {
     const color = /--swatch-color:\s*([^;]+)/.exec(button.getAttribute("style") ?? "")?.[1] ?? "";
     const t = this.theme;
     const swatch: Item = {
@@ -498,7 +540,7 @@ export class Overlay {
       fill: color === "transparent" ? undefined : color,
       checker: color === "transparent",
       border: t.swatchBorder,
-      radius: size > 22 ? 5 : 4,
+      radius,
       filter: t.filter,
     };
     if (!button.classList.contains("active") || button.classList.contains("active-color")) {
@@ -507,7 +549,7 @@ export class Overlay {
     const ring = { x: x - 2, y: y - 2, width: size + 4, height: size + 4 };
     return [
       swatch,
-      { box: ring, element: button, border: t.swatchActive, radius: 5, filter: t.filter },
+      { box: ring, element: button, border: t.swatchActive, radius: radius + 1, filter: t.filter },
     ];
   }
 
@@ -608,6 +650,291 @@ export class Overlay {
     const width = group(zoom, 16, zoomButtons, [36, 60, 36]);
     group(history, 16 + width + 9.6, [...history.querySelectorAll("button")], [36, 36]);
     return items;
+  }
+
+  // The picker a panel button opened (more colors, arrowheads, fonts), placed next to that
+  // button as Radix places it for Excalidraw, and moved up to fit in the view.
+  private popover(document: Document, placed: Item[], height: number): Item[] {
+    const content = document.querySelector("[data-radix-popper-content-wrapper]");
+    const trigger = document.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]');
+    // The trigger is the button, or for the font picker a div around it.
+    const anchor = placed.find((item) => item.element && trigger?.contains(item.element))?.box;
+    if (!content || !anchor) return [];
+    const picker = content.querySelector(".picker");
+    const colors = content.querySelector(".color-picker-content");
+    const fonts = content.querySelector(".ScrollableList__wrapper");
+    let items: Item[] = [];
+    let x = 234;
+    let y = anchor.y - 16;
+    if (picker) {
+      items = this.picker(picker);
+      x = anchor.x;
+      y = anchor.y + anchor.height + 12;
+    } else if (colors) {
+      items = this.colorPicker(colors);
+    } else if (fonts) {
+      items = this.fontPicker(content, fonts);
+    }
+    const bottom = Math.max(0, ...items.map((item) => item.box.y + item.box.height));
+    const top = Math.max(8, Math.min(y, height - bottom - 8));
+    // Excalidraw's properties popovers point at their button.
+    const arrow: Item[] = picker
+      ? []
+      : [
+          {
+            box: { x: x - 10, y: anchor.y + anchor.height / 2 - 10, width: 10, height: 20 },
+            fill: this.theme.island,
+            shadows: ISLAND_SHADOW,
+            arrow: true,
+          },
+        ];
+    return arrow.concat(items).map((item) => ({
+      ...item,
+      box: item.arrow ? item.box : { ...item.box, x: item.box.x + x, y: item.box.y + top },
+      clip: item.clip && { ...item.clip, x: item.clip.x + x, y: item.clip.y + top },
+      label: item.label && { ...item.label, x: item.label.x + x, y: item.label.y + top },
+    }));
+  }
+
+  // Excalidraw's color picker: the palette with each color's key, the shades of the chosen
+  // color, and the hex code, in an island 208 pixels wide.
+  private colorPicker(root: Element): Item[] {
+    const t = this.theme;
+    const items: Item[] = [];
+    let y = 12;
+    for (const section of root.querySelectorAll(":scope > div")) {
+      const heading = section.querySelector(".color-picker__heading")?.textContent ?? "";
+      items.push({
+        box: { x: 20, y, width: 0, height: 15 },
+        label: { value: heading, font: `12px ${FONT}`, color: t.text, x: 20, y: y + 12 },
+      });
+      y += 15;
+      const input = section.querySelector<HTMLInputElement>("input.color-picker-input");
+      const grid = section.querySelector(".color-picker-content--default");
+      if (input) {
+        const box = { x: 20, y: y + 8, width: 168, height: 34 };
+        items.push({ box, element: input, border: t.divider, radius: 8 });
+        items.push(...this.field(input, "#", 20, y + 8));
+        y += 50;
+      } else if (grid) {
+        const swatches = [...grid.querySelectorAll(":scope > button")].filter(
+          (button) => !button.classList.contains("color-picker__button--no-focus-visible"),
+        );
+        const message = grid.querySelector(":scope > div")?.textContent;
+        if (!swatches.length && message) {
+          items.push({
+            box: { x: 12, y, width: 184, height: 46 },
+            label: {
+              value: message,
+              font: `12px ${FONT}`,
+              color: t.text,
+              x: 104,
+              y: y + 27,
+              align: "center",
+            },
+          });
+          y += 46;
+        }
+        for (const [index, button] of swatches.entries()) {
+          const x = 20 + (index % 5) * 34;
+          const top = y + 8 + Math.floor(index / 5) * 34;
+          items.push(...this.swatch(button, x, top, 30, 8));
+          const hotkey = button.querySelector(".color-picker__button__hotkey-label");
+          const key = hotkey?.textContent;
+          if (key) {
+            const font = `11px ${FONT}`;
+            const color = /color:\s*([^;]+)/.exec(hotkey.getAttribute("style") ?? "")?.[1];
+            items.push({
+              box: { x, y: top, width: 0, height: 0 },
+              label: {
+                value: key,
+                font,
+                color: color ?? t.text,
+                x: x + 26 - this.text(key, font),
+                y: top + 23,
+              },
+            });
+          }
+        }
+        if (swatches.length) y += 12 + Math.ceil(swatches.length / 5) * 34;
+      }
+      y += 12;
+    }
+    const island = { x: 0, y: 0, width: 208, height: y };
+    return [
+      { box: island, element: root, fill: t.island, radius: 8, shadows: ISLAND_SHADOW },
+      ...items,
+    ];
+  }
+
+  // A text input drawn as Excalidraw shows it: a prefix (the color picker's "#"), the value,
+  // and a caret while it has focus.
+  private field(input: HTMLInputElement, prefix: string, x: number, y: number): Item[] {
+    const t = this.theme;
+    const font = `14px ${FONT}`;
+    const items: Item[] = [
+      {
+        box: { x, y, width: 0, height: 0 },
+        label: { value: prefix, font: `16px ${FONT}`, color: t.text, x: x + 17, y: y + 23 },
+      },
+      {
+        box: { x, y, width: 0, height: 0 },
+        label: { value: input.value, font, color: t.text, x: x + 37, y: y + 22 },
+      },
+    ];
+    if (this.window.document.activeElement === input) {
+      const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+      const caret = x + 37 + this.text(before, font);
+      items.push({ box: { x: caret, y: y + 8, width: 1, height: 18 }, fill: t.text });
+    }
+    return items;
+  }
+
+  // A picker such as the arrowheads': a grid of buttons with their keys, four to a row, and
+  // a "More options" row that shows the rest.
+  private picker(root: Element): Item[] {
+    const t = this.theme;
+    const items: Item[] = [];
+    let y = 8;
+    for (const child of root.children) {
+      if (child.matches(".picker-content")) {
+        const buttons = [...child.querySelectorAll(":scope > button")];
+        for (const [index, button] of buttons.entries()) {
+          const x = 8 + (index % 4) * 40;
+          const top = y + Math.floor(index / 4) * 40;
+          const active = button.classList.contains("active");
+          const svg = button.querySelector("svg");
+          items.push({
+            box: { x, y: top, width: 32, height: 32 },
+            element: button,
+            fill: active ? t.selected : t.button,
+            hover: active ? t.selected : t.hover,
+            radius: 8,
+            icon: svg ? { svg, color: active ? t.onSelected : t.text, size: 16 } : undefined,
+          });
+          const key = button.querySelector(".picker-keybinding")?.textContent;
+          if (key) {
+            const font = `9.33px ${FONT}`;
+            items.push({
+              box: { x, y: top, width: 0, height: 0 },
+              label: {
+                value: key,
+                font,
+                color: t.muted,
+                x: x + 29 - this.text(key, font),
+                y: top + 26.5,
+              },
+            });
+          }
+        }
+        y += Math.ceil(buttons.length / 4) * 40 - 8;
+      } else if (child.matches(".picker-collapsible")) {
+        const svg = child.querySelector("svg");
+        const value = child.textContent ?? "";
+        items.push({
+          box: { x: 8, y, width: 152, height: 31 },
+          element: child,
+          label: { value, font: `12px ${FONT}`, color: t.text, x: 8, y: y + 20 },
+        });
+        if (svg) {
+          const box = { x: 145, y: y + 9.5, width: 12, height: 12 };
+          items.push({ box, element: child, icon: { svg, color: t.text, size: 12 } });
+        }
+        y += 31;
+      }
+    }
+    const island = { x: 0, y: 0, width: 168, height: y + 8 };
+    return [
+      { box: island, element: root, fill: t.island, radius: 4, shadows: ISLAND_SHADOW },
+      ...items,
+    ];
+  }
+
+  // The font picker: a search field over a scrolling list of fonts in groups, each font's name
+  // written in that font.
+  private fontPicker(root: Element, list: Element): Item[] {
+    const t = this.theme;
+    const items: Item[] = [];
+    const search = root.querySelector<HTMLInputElement>("input.QuickSearch__input");
+    const icon = root.querySelector(".QuickSearch__wrapper svg");
+    if (search) {
+      const box = { x: 12, y: 12, width: 216, height: 40 };
+      items.push({ box, element: search, fill: t.input, radius: 4 });
+      if (icon) {
+        const at = { x: 24, y: 21.75, width: 20, height: 20 };
+        items.push({ box: at, icon: { svg: icon, color: t.muted, size: 20 } });
+      }
+      if (search.value) {
+        items.push(...this.field(search, "", 15, 15));
+      } else {
+        items.push({
+          box: { x: 12, y: 12, width: 0, height: 0 },
+          label: { value: search.placeholder, font: `14px ${FONT}`, color: t.muted, x: 52, y: 37 },
+        });
+        if (this.window.document.activeElement === search) {
+          items.push({ box: { x: 52, y: 23, width: 1, height: 18 }, fill: t.text });
+        }
+      }
+      // --list-border-color under the search field, which the dark theme leaves out.
+      if (!t.filter)
+        items.push({ box: { x: 12, y: 52.6, width: 216, height: 1 }, fill: "#ebebeb" });
+    }
+    const listTop = 70.59;
+    const rows: Item[] = [];
+    let y = 0;
+    for (const [index, group] of [...list.querySelectorAll(".dropdown-menu-group")].entries()) {
+      if (index) y += 16;
+      const title = group.querySelector(".dropdown-menu-group-title")?.textContent ?? "";
+      rows.push({
+        box: { x: 12, y, width: 0, height: 15.6 },
+        label: { value: title, font: `12px ${FONT}`, color: t.text, x: 12, y: y + 12 },
+      });
+      y += 15.6 + 8;
+      for (const item of group.querySelectorAll(".dropdown-menu-item")) {
+        y += 1;
+        const selected = item.classList.contains("dropdown-menu-item--selected");
+        const text = item.querySelector<HTMLElement>(".dropdown-menu-item__text");
+        const family = text?.style.fontFamily || FONT;
+        const svg = item.querySelector("svg");
+        rows.push({
+          box: { x: 13, y, width: 214, height: 32 },
+          element: item,
+          fill: selected ? t.listSelected : undefined,
+          hover: selected ? undefined : t.hover,
+          radius: 6,
+          label: {
+            value: text?.textContent ?? "",
+            font: `14px ${family}`,
+            color: t.text,
+            x: 48,
+            y: y + 21,
+          },
+        });
+        if (svg) {
+          const box = { x: 22, y: y + 8, width: 16, height: 16 };
+          rows.push({ box, element: item, icon: { svg, color: t.text, size: 16 } });
+        }
+        y += 33;
+      }
+    }
+    // shortcut: the list shows at most 200 pixels, about what Excalidraw shows; read its
+    // max-height if a font list ever needs a different size.
+    const listHeight = Math.min(y, 200);
+    this.listOverflow = Math.max(0, y - listHeight);
+    this.listScroll = Math.min(this.listScroll, this.listOverflow);
+    const clip = { x: 0, y: listTop, width: 240, height: listHeight };
+    for (const row of rows) {
+      row.box = { ...row.box, y: row.box.y + listTop - this.listScroll };
+      if (row.label) row.label = { ...row.label, y: row.label.y + listTop - this.listScroll };
+      row.clip = clip;
+    }
+    const island = { x: 0, y: 0, width: 240, height: listTop + listHeight + 12 };
+    return [
+      { box: island, element: root, fill: t.island, radius: 8, shadows: ISLAND_SHADOW },
+      { box: { x: 12, y: listTop, width: 216, height: listHeight }, element: list },
+      ...items,
+      ...rows,
+    ];
   }
 
   // The context menu Excalidraw opens on a right-click: its items in a list next to the click,
