@@ -1,5 +1,5 @@
 import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
-import type { InputEvent, Mods } from "./input.ts";
+import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import type { Scene } from "./scene.ts";
 import { serve } from "./server.ts";
 
@@ -49,7 +49,7 @@ const SETTLE_MS = 120;
 // events and draws the frames it produces.
 export class ChromeEditor implements Editor {
   private held = new Set<string>();
-  private lastDown = { button: "", x: 0, y: 0, at: 0, count: 0 };
+  private lastDown: Press = { button: "", x: 0, y: 0, at: 0, count: 0 };
   private screencast?: CDPSession;
   private frameListener?: (frame: Frame) => void;
 
@@ -214,23 +214,8 @@ export class ChromeEditor implements Editor {
     this.stopServer();
   }
 
-  // The terminal reports single presses. Count repeated presses the way a browser does,
-  // so a double-click on a shape starts editing its text.
   private clickCount(event: { button: string; x: number; y: number }): number {
-    const last = this.lastDown;
-    const now = Date.now();
-    const repeated =
-      last.button === event.button &&
-      now - last.at < 500 &&
-      Math.abs(last.x - event.x) <= 5 * this.viewport.scale &&
-      Math.abs(last.y - event.y) <= 5 * this.viewport.scale;
-    this.lastDown = {
-      button: event.button,
-      x: event.x,
-      y: event.y,
-      at: now,
-      count: repeated ? last.count + 1 : 1,
-    };
+    this.lastDown = countPress(this.lastDown, event, Date.now(), 5 * this.viewport.scale);
     return this.lastDown.count;
   }
 

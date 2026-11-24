@@ -275,6 +275,25 @@ export function isShortcut(event: InputEvent, key: string): boolean {
 
 export { NO_MODS };
 
+// The last mouse press, and how many presses in a row landed on the same spot.
+export type Press = { button: string; x: number; y: number; at: number; count: number };
+
+// The terminal reports single presses. Count repeated presses the way a browser does, so a
+// double-click on a shape starts editing its text.
+export function countPress(
+  last: Press,
+  event: { button: string; x: number; y: number },
+  at: number,
+  slop: number,
+): Press {
+  const repeated =
+    last.button === event.button &&
+    at - last.at < 500 &&
+    Math.abs(last.x - event.x) <= slop &&
+    Math.abs(last.y - event.y) <= slop;
+  return { button: event.button, x: event.x, y: event.y, at, count: repeated ? last.count + 1 : 1 };
+}
+
 // The terminal reports every pixel of mouse motion and each move takes the browser about
 // a frame, so a hover move followed by another is stale. Drag moves all count. Take the
 // next event worth sending.

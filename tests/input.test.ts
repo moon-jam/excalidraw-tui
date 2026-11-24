@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeMods, InputParser, isShortcut, takeNext } from "../src/input.ts";
+import { countPress, decodeMods, InputParser, isShortcut, takeNext } from "../src/input.ts";
 
 const parse = (bytes: string) => new InputParser().feed(bytes);
 
@@ -110,5 +110,24 @@ describe("dragging", () => {
     const [press, repeat] = parse("\x1b[113;5u\x1b[113;5:2u");
     expect(press && isShortcut(press, "q")).toBe(true);
     expect(repeat && isShortcut(repeat, "q")).toBe(false);
+  });
+});
+
+describe("clicks", () => {
+  const first = countPress(
+    { button: "", x: 0, y: 0, at: 0, count: 0 },
+    { button: "left", x: 100, y: 100 },
+    1000,
+    5,
+  );
+
+  it("counts a second press nearby and soon as a double-click", () => {
+    expect(countPress(first, { button: "left", x: 104, y: 98 }, 1400, 5).count).toBe(2);
+  });
+
+  it("starts over after 500 ms, a move, or another button", () => {
+    expect(countPress(first, { button: "left", x: 100, y: 100 }, 1500, 5).count).toBe(1);
+    expect(countPress(first, { button: "left", x: 110, y: 100 }, 1100, 5).count).toBe(1);
+    expect(countPress(first, { button: "right", x: 100, y: 100 }, 1100, 5).count).toBe(1);
   });
 });
