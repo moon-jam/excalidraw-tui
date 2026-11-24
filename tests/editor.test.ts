@@ -57,6 +57,14 @@ describe("editor", () => {
     expect(texts).toEqual(["hi中"]);
   });
 
+  it("types capital letters and symbols with Shift held", async () => {
+    await send("\x1b[116u\x1b[116;1:3u\x1b[<0;301;601M\x1b[<0;301;601m");
+    await send("\x1b[57441;2u\x1b[97;2;65u\x1b[97;2:3u\x1b[49;2;33u\x1b[49;2:3u\x1b[57441;1:3u");
+    await send("\x1b[98u\x1b[98;1:3u\x1b[27u\x1b[27;1:3u");
+    const texts = (await elements()).filter((e) => e.type === "text").map((e) => e.text);
+    expect(texts).toContain("A!b");
+  });
+
   it("types into a shape after a double-click", async () => {
     // The rectangle drawn above spans 600..800 x 400..520.
     await send("\x1b[<0;701;461M\x1b[<0;701;461m\x1b[<0;701;461M\x1b[<0;701;461m");

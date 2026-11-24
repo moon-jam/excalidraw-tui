@@ -230,7 +230,11 @@ export class Editor {
       if (event.action === "down") await keyboard.insertText(typed);
       return;
     }
-    return event.action === "down" ? keyboard.down(event.key) : keyboard.up(event.key);
+    // kitty reports the unshifted key plus the text it produces. Playwright does not apply a
+    // held Shift to "a", so press the produced text ("A", "!") when there is one.
+    if (event.action === "up") return keyboard.up(event.key);
+    const produced = !commanding && [...event.text].length === 1 ? event.text : event.key;
+    return keyboard.down(produced);
   }
 
   private async holdModifiers(mods: Mods): Promise<void> {
