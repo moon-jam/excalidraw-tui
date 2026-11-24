@@ -239,6 +239,23 @@ describe("native frames", () => {
     }
   });
 
+  it("send whole frames of both layers after a resize, even at the same size", async () => {
+    const view = await open(null, { width: 400, height: 300, scale: 1 });
+    try {
+      const frames: Frame[] = [];
+      await view.onFrame((frame) => frames.push(frame));
+      frames.length = 0;
+      await view.resize({ width: 400, height: 300, scale: 1 });
+      const whole = frames.filter((frame) => frame.format === "rgba" && !frame.rect);
+      expect(whole.map((frame) => frame.format === "rgba" && frame.layer).sort()).toEqual([
+        "controls",
+        "scene",
+      ]);
+    } finally {
+      await view.close();
+    }
+  });
+
   it("follow a resize", async () => {
     const view = await open(null, { width: 400, height: 300, scale: 1 });
     try {

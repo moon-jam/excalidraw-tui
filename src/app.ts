@@ -89,7 +89,7 @@ async function session(
 ) {
   const name = basename(file);
   let capabilities = initialCapabilities;
-  let savedVersion = existsSync(file) ? await editor.version() : -1;
+  let savedVersion = -1;
   let confirmQuit = false;
   let notice = "";
   const show = async () => {
@@ -100,6 +100,8 @@ async function session(
   await editor.onFrame((frame) => {
     terminal.draw(frame);
   });
+  // Read after the first frame: Excalidraw bumps element versions while it restores a file.
+  if (existsSync(file)) savedVersion = await editor.version();
   await show();
 
   await new Promise<void>((resolve, reject) => {
@@ -151,6 +153,8 @@ async function session(
       queue = queue
         .then(async () => {
           capabilities = await terminal.query();
+          // The old images and status line were placed for the old size; start from a clean screen.
+          terminal.clear();
           await editor.resize(viewportFor(capabilities, terminal.rows, scale));
           await show();
         })

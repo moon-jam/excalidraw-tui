@@ -120,8 +120,14 @@ export class NativeEditor implements Editor {
 
   async resize(viewport: Viewport): Promise<void> {
     Object.assign(this.size, viewport);
+    // The terminal cleared its images, so the next frames must be whole ones.
+    this.lastScene = undefined;
+    this.lastControls = undefined;
     this.overlay.invalidate();
     this.window.dispatchEvent(new this.window.Event("resize"));
+    // Send the frames even when the size did not change and nothing repaints.
+    this.dirty = true;
+    this.queueFlush();
     await this.settle();
   }
 

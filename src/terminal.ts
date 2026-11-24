@@ -5,6 +5,7 @@ import type { Frame } from "./editor.ts";
 import { type InputEvent, InputParser, type Report } from "./input.ts";
 import {
   copyToClipboard,
+  deleteAllImages,
   deleteImage,
   ENTER,
   editFile,
@@ -137,6 +138,13 @@ export class Terminal {
   copy(text: string): void {
     if (!this.active) return;
     this.output.write(copyToClipboard(text));
+  }
+
+  // Clear the text and every image, before the editor redraws everything at a new size.
+  clear(): void {
+    if (!this.active) return;
+    this.frame = 0;
+    this.output.write(`${deleteAllImages()}\x1b[2J`);
   }
 
   status(text: string): void {
