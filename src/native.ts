@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { setFlagsFromString } from "node:v8";
 import type { DOMWindow } from "jsdom";
 import type { Editor, EditorOptions, Frame, Tools, Viewport } from "./editor.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
@@ -167,11 +168,12 @@ export class NativeEditor implements Editor {
     for (const layer of layers) context.drawImage(layer as HTMLCanvasElement, 0, 0);
     const { data } = context.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    if (this.dark) darken(pixels);
     if (this.lastPixels?.equals(pixels)) return;
     this.lastPixels = pixels;
     this.frameListener({
       format: "rgba",
-      data: this.dark ? darken(pixels) : pixels,
+      data: pixels,
       width,
       height,
     });
@@ -308,22 +310,28 @@ const HUE_180 = [
   [0.426, 0.43, 0.144],
   [0.426, 1.43, -0.856],
 ] as const;
+const ZEROS = Buffer.alloc(4096);
+// Changes the pixels in place and returns them.
 export function darken(rgba: Buffer): Buffer {
-  const out = Buffer.from(rgba);
-  const pixels = new Uint8ClampedArray(out.buffer, out.byteOffset, out.byteLength);
-  const words = new Uint32Array(out.buffer, out.byteOffset, out.byteLength / 4);
+  const pixels = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
   const [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = HUE_180;
-  for (let i = 0; i < words.length; i++) {
-    if (words[i] === 0) continue; // transparent, most of a drawing
-    const at = i * 4;
-    const r = pixels[at] ?? 0;
-    const g = pixels[at + 1] ?? 0;
-    const b = pixels[at + 2] ?? 0;
-    pixels[at] = 237.15 - 0.86 * (rr * r + rg * g + rb * b);
-    pixels[at + 1] = 237.15 - 0.86 * (gr * r + gg * g + gb * b);
-    pixels[at + 2] = 237.15 - 0.86 * (br * r + bg * g + bb * b);
+  for (let start = 0; start < rgba.length; start += ZEROS.length) {
+    const end = Math.min(start + ZEROS.length, rgba.length);
+    // Most of a drawing is transparent, so skip blocks of it with one memcmp.
+    if (ZEROS.compare(rgba, start, end, 0, end - start) === 0) continue;
+    for (let i = start / 4; i < end / 4; i++) {
+      if (words[i] === 0) continue;
+      const at = i * 4;
+      const r = pixels[at] ?? 0;
+      const g = pixels[at + 1] ?? 0;
+      const b = pixels[at + 2] ?? 0;
+      pixels[at] = 237.15 - 0.86 * (rr * r + rg * g + rb * b);
+      pixels[at + 1] = 237.15 - 0.86 * (gr * r + gg * g + gb * b);
+      pixels[at + 2] = 237.15 - 0.86 * (br * r + bg * g + bb * b);
+    }
   }
-  return out;
+  return rgba;
 }
 
 type Page = {
@@ -348,6 +356,11 @@ async function openPage(options: EditorOptions): Promise<Page> {
         "Reinstall excalidraw-tui, or run without --native.",
     );
   }
+  // Each frame reads a new pixel buffer of width x height x 4 bytes, outside V8's heap. By
+  // default V8 runs a full garbage collection after every 64 MB of such memory, which here
+  // means every few frames, and marking Excalidraw's heap took more CPU than drawing.
+  // Counting that memory in V8's global heap limit halved the CPU time of a drag.
+  setFlagsFromString("--external-memory-accounted-in-global-limit");
   // node-canvas only finds fonts registered before its first canvas, and once per process.
   if (!fontsRegistered) {
     fontsRegistered = true;
