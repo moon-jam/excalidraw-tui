@@ -631,6 +631,10 @@ async function openPage(options: EditorOptions): Promise<Page> {
   // means every few frames, and marking Excalidraw's heap took more CPU than drawing.
   // Counting that memory in V8's global heap limit halved the CPU time of a drag.
   setFlagsFromString("--external-memory-accounted-in-global-limit");
+  // Draw text with the system's own font renderer, as Chrome does (CoreText on macOS), rather
+  // than the same FreeType pixels on every system. Against Chrome, text pixels that differ
+  // dropped from 1.2% to 0.09% of the canvas in scripts/compare-engines.ts.
+  canvas.setTextRenderer("system");
   registerFonts(canvas, join(options.webDir, "fonts"));
   const dom = new jsdom.JSDOM('<!doctype html><body style="margin: 0"><div id="root"></div>', {
     url: "http://localhost/",

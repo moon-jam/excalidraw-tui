@@ -35,6 +35,11 @@ export function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: str
     });
     CHUNKS.set(family, names.join(", "));
   }
+  // Excalidraw's Helvetica is the system's own font. Where there is none, as on most Linux
+  // systems, take Liberation Sans, which Excalidraw also uses in its place and which has the
+  // same widths.
+  const liberation = CHUNKS.get("Liberation Sans");
+  if (!canvas.GlobalFonts.has("Helvetica") && liberation) CHUNKS.set("Helvetica", liberation);
 }
 const expanded = new Map<string, string>();
 // A CSS font with each chunked family replaced by the list of its files.

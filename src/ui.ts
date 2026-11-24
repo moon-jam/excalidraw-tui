@@ -54,6 +54,7 @@ const THEMES = {
     menu: "#f1f3f5", // --popup-secondary-bg-color
     menuText: "#000000",
     menuBorder: "#adb5bd", // --button-gray-3
+    menuSeparator: "#adb5bd",
     menuHover: "#339af0", // --select-highlight-color
     menuHoverText: "#ffffff", // --popup-bg-color
     input: "#ffffff", // --input-bg-color
@@ -75,9 +76,10 @@ const THEMES = {
     swatchActive: "#4a47b1",
     track: "hsl(244, 23%, 39%)",
     thumb: "#3d3d3d",
-    menu: "#2e2d39",
+    menu: "#222222",
     menuText: "#e3e3e8",
-    menuBorder: "#adb5bd",
+    menuBorder: "#222222",
+    menuSeparator: "#adb5bd",
     menuHover: "#339af0",
     menuHoverText: "#232329",
     input: "#121212",
@@ -996,7 +998,7 @@ export class Overlay {
       if (row === "separator") {
         items.push({
           box: { x: x + 1, y: at + 8, width: menuWidth - 2, height: 1 },
-          fill: t.menuBorder,
+          fill: t.menuSeparator,
         });
         at += 17;
         continue;
