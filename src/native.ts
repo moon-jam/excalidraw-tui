@@ -118,8 +118,9 @@ export class NativeEditor implements Editor {
       case "key":
         this.key(event);
         break;
-      // shortcut: pastes and IME text are dropped, since this editor has no text editing yet.
       case "text":
+        this.text(event);
+        break;
       case "report":
         return;
     }
@@ -170,6 +171,7 @@ export class NativeEditor implements Editor {
     }
     context.clearRect(0, 0, width, height);
     for (const layer of layers) context.drawImage(layer as HTMLCanvasElement, 0, 0);
+    this.drawCaret(context);
     const { data } = context.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     if (this.lastPixels?.equals(pixels)) return;
@@ -233,13 +235,17 @@ export class NativeEditor implements Editor {
     if (detail === 2) canvas.dispatchEvent(new MouseEvent("dblclick", { ...init, detail }));
   }
 
+  // Send the keyboard event to the focused element. In the textarea Excalidraw edits text in,
+  // a key the page did not handle then does what it does in a browser's textarea.
   private key(event: Extract<InputEvent, { kind: "key" }>): void {
-    const { document, KeyboardEvent } = this.window;
+    const { document, KeyboardEvent, HTMLTextAreaElement } = this.window;
     const target = document.activeElement ?? document.body;
-    target.dispatchEvent(
+    const mods = keyMods(event);
+    const key = domKey(event);
+    const unhandled = target.dispatchEvent(
       new KeyboardEvent(event.action === "down" ? "keydown" : "keyup", {
-        ...modifierFlags(keyMods(event)),
-        key: domKey(event),
+        ...modifierFlags(mods),
+        key,
         code: domCode(event.key),
         repeat: event.repeat ?? false,
         bubbles: true,
@@ -247,7 +253,177 @@ export class NativeEditor implements Editor {
         composed: true,
       }),
     );
+    if (event.action === "down" && unhandled && target instanceof HTMLTextAreaElement) {
+      editText(target, key, mods);
+      this.repaint();
+    }
   }
+
+  // A paste or IME commit goes into the text being edited. A paste outside text editing goes
+  // to Excalidraw, which adds it as a text element, or as shapes when it holds Excalidraw's
+  // clipboard JSON.
+  private text(event: Extract<InputEvent, { kind: "text" }>): void {
+    const { document, HTMLTextAreaElement } = this.window;
+    const area = document.activeElement;
+    const paste = () => {
+      const data = new this.window.DataTransfer();
+      data.setData("text/plain", event.text);
+      const init = { clipboardData: data, bubbles: true, cancelable: true };
+      return (area ?? document).dispatchEvent(new this.window.ClipboardEvent("paste", init));
+    };
+    if (area instanceof HTMLTextAreaElement) {
+      if (!event.paste || paste()) {
+        replaceText(area, event.text, event.paste ? "insertFromPaste" : "insertText");
+        this.repaint();
+      }
+    } else if (event.paste) {
+      paste();
+    }
+  }
+
+  // Send a new frame although no canvas changed, as when only the caret moved.
+  private repaint(): void {
+    this.dirty = true;
+    this.queueFlush();
+  }
+
+  // A browser draws the caret and the selected text of the textarea Excalidraw edits text in.
+  // The canvas shows the text itself (see drawEditingText in scripts/build.ts), so draw the
+  // caret and the selection over it, placed the way Excalidraw places each line of a text
+  // element: lines lineHeight apart, aligned within the element's width, then rotated, scrolled,
+  // and zoomed with the element.
+  private drawCaret(context: CanvasRenderingContext2D): void {
+    const area = this.window.document.activeElement;
+    const editing = this.window.tui?.editingText();
+    if (!(area instanceof this.window.HTMLTextAreaElement) || !editing) return;
+    const { element, zoom, scrollX, scrollY } = editing;
+    const [start, end] = [area.selectionStart, area.selectionEnd].map((at) =>
+      wrappedIndex(area.value, element.text, at),
+    ) as [number, number];
+    const lineHeight = element.fontSize * element.lineHeight;
+    const scale = this.size.scale * zoom;
+    context.save();
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    context.translate(
+      element.x + element.width / 2 + scrollX,
+      element.y + element.height / 2 + scrollY,
+    );
+    context.rotate(element.angle);
+    context.translate(-element.width / 2, -element.height / 2);
+    context.font = `${element.fontSize}px ${area.style.fontFamily}`;
+    context.fillStyle = element.strokeColor;
+    let lineStart = 0;
+    for (const [index, line] of element.text.split("\n").entries()) {
+      const lineEnd = lineStart + line.length;
+      const width = context.measureText(line).width;
+      const left = { left: 0, center: (element.width - width) / 2, right: element.width - width }[
+        element.textAlign as "left" | "center" | "right"
+      ];
+      const x = (at: number) => left + context.measureText(line.slice(0, at - lineStart)).width;
+      const top = index * lineHeight;
+      if (start === end && start >= lineStart && start <= lineEnd) {
+        context.fillRect(x(start), top, 1, lineHeight);
+      } else if (start < end && start <= lineEnd && end >= lineStart) {
+        // The selection's color sits behind the text, like a browser's: multiply darkens
+        // the paper and keeps the dark text, and in the dark theme screen does the reverse.
+        context.globalCompositeOperation = this.dark ? "screen" : "multiply";
+        context.fillStyle = "#b3d7ff";
+        const from = x(Math.max(start, lineStart));
+        context.fillRect(from, top, x(Math.min(end, lineEnd)) - from, lineHeight);
+      }
+      lineStart = lineEnd + 1;
+    }
+    context.restore();
+  }
+}
+
+// What a key does in a browser's textarea, for the keys a text label needs: typing, Enter for
+// a new line, Backspace and Delete, the arrows, Home and End, with Shift to select, and
+// Cmd+A or Ctrl+A to select everything.
+// shortcut: no word-wise moves or deletes (Alt or Ctrl with an arrow or Backspace), and no
+// textarea undo; add them if people miss them.
+function editText(area: HTMLTextAreaElement, key: string, mods: Mods): void {
+  const { value, selectionStart: start, selectionEnd: end } = area;
+  const backward = area.selectionDirection === "backward";
+  const anchor = backward ? end : start;
+  const focus = backward ? start : end;
+  const command = mods.ctrl || mods.meta;
+  const lineStart = (at: number) => value.lastIndexOf("\n", at - 1) + 1;
+  const lineEnd = (at: number) => {
+    const newline = value.indexOf("\n", at);
+    return newline === -1 ? value.length : newline;
+  };
+  const column = focus - lineStart(focus);
+  const to = (() => {
+    switch (key) {
+      case "ArrowLeft":
+        return start !== end && !mods.shift ? start : previous(value, focus);
+      case "ArrowRight":
+        return start !== end && !mods.shift ? end : next(value, focus);
+      case "ArrowUp": {
+        const above = lineStart(focus) - 1;
+        return above < 0 ? 0 : Math.min(lineStart(above) + column, above);
+      }
+      case "ArrowDown": {
+        const below = lineEnd(focus) + 1;
+        return below > value.length ? value.length : Math.min(below + column, lineEnd(below));
+      }
+      case "Home":
+        return lineStart(focus);
+      case "End":
+        return lineEnd(focus);
+    }
+  })();
+  if (to !== undefined) {
+    if (!mods.shift) area.setSelectionRange(to, to);
+    else if (to < anchor) area.setSelectionRange(to, anchor, "backward");
+    else area.setSelectionRange(anchor, to, "forward");
+  } else if (key.toLowerCase() === "a" && command) {
+    area.setSelectionRange(0, value.length);
+  } else if (key === "Enter" && !command) {
+    replaceText(area, "\n", "insertLineBreak");
+  } else if (key === "Backspace" || key === "Delete") {
+    if (start === end) {
+      const [from, to] =
+        key === "Backspace" ? [previous(value, start), start] : [end, next(value, end)];
+      if (from === to) return;
+      area.setSelectionRange(from, to);
+    }
+    replaceText(area, "", key === "Backspace" ? "deleteContentBackward" : "deleteContentForward");
+  } else if ([...key].length === 1 && !command) {
+    replaceText(area, key, "insertText");
+  }
+}
+
+// Replace the textarea's selection with text, with the beforeinput and input events a browser
+// sends. Excalidraw updates the text element on input.
+function replaceText(area: HTMLTextAreaElement, text: string, inputType: string): void {
+  const { InputEvent } = area.ownerDocument.defaultView as unknown as typeof globalThis;
+  const init = { inputType, data: text || null, bubbles: true };
+  if (!area.dispatchEvent(new InputEvent("beforeinput", { ...init, cancelable: true }))) return;
+  area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+  area.dispatchEvent(new InputEvent("input", init));
+}
+
+// The positions one character before and after at, keeping a surrogate pair (an emoji, a rare
+// CJK character) together.
+function previous(value: string, at: number): number {
+  return Math.max(0, at - ((value.codePointAt(at - 2) ?? 0) > 0xffff ? 2 : 1));
+}
+function next(value: string, at: number): number {
+  return Math.min(value.length, at + ((value.codePointAt(at) ?? 0) > 0xffff ? 2 : 1));
+}
+
+// Where a position in the textarea's value falls in the text element's text, which is the
+// same text with line breaks added where Excalidraw wraps it to fit its container. A wrap may
+// also take the place of a space.
+export function wrappedIndex(value: string, wrapped: string, at: number): number {
+  let index = 0;
+  for (let i = 0; i < at && index < wrapped.length; i++) {
+    if (wrapped[index] === "\n" && value[i] !== "\n" && value[i] !== " ") i--;
+    index++;
+  }
+  return index;
 }
 
 function modifierFlags(mods: Mods) {
@@ -397,6 +573,7 @@ async function openPage(options: EditorOptions): Promise<Page> {
   Object.assign(window, {
     __scene: options.scene,
     __view: { transparent: options.transparent ?? false, theme: options.theme ?? "light" },
+    __drawEditingText: true,
   });
   window.eval(readFileSync(join(options.webDir, "main.js"), "utf8"));
   return {
@@ -487,11 +664,35 @@ function stubBrowser(window: DOMWindow, size: Viewport): void {
         return Promise.resolve(this);
       }
     },
+    // Excalidraw reads a paste from the ClipboardEvent's DataTransfer.
+    DataTransfer: class {
+      files = [];
+      items = [];
+      private data = new Map<string, string>();
+      get types() {
+        return [...this.data.keys()];
+      }
+      getData(type: string) {
+        return this.data.get(type) ?? "";
+      }
+      setData(type: string, value: string) {
+        this.data.set(type, value);
+      }
+    },
+    ClipboardEvent: class extends window.Event {
+      clipboardData: unknown;
+      constructor(type: string, init: EventInit & { clipboardData?: unknown } = {}) {
+        super(type, init);
+        this.clipboardData = init.clipboardData ?? null;
+      }
+    },
     // Nothing leaves the machine. jsdom has no fetch and loads no images, styles, scripts,
     // or frames unless asked; these are the two ways left to reach the network.
     XMLHttpRequest: blocked("XMLHttpRequest"),
     WebSocket: blocked("WebSocket"),
   });
+  // With no layout, the pointer is always over Excalidraw's canvas.
+  window.document.elementFromPoint = () => window.document.querySelector("canvas.interactive");
   Object.defineProperty(window.document, "fonts", {
     value: {
       ...noListeners,

@@ -12,8 +12,8 @@ export type InputEvent =
   | { kind: "wheel"; dx: number; dy: number; x: number; y: number; mods: Mods }
   // key is a Playwright key name: "a", "Enter", "ArrowLeft", "Shift", ...
   | { kind: "key"; action: "down" | "up"; key: string; text: string; mods: Mods; repeat?: boolean }
-  // Text that arrives without a key event: pastes and IME commits.
-  | { kind: "text"; text: string }
+  // Text that arrives without a key event: a paste (bracketed by the terminal) or an IME commit.
+  | { kind: "text"; text: string; paste: boolean }
   | { kind: "report"; report: Report };
 
 export type Report =
@@ -206,7 +206,7 @@ export class InputParser {
       if (rest.startsWith(PASTE_START)) {
         const end = rest.indexOf(PASTE_END);
         if (end === -1) break;
-        events.push({ kind: "text", text: rest.slice(PASTE_START.length, end) });
+        events.push({ kind: "text", text: rest.slice(PASTE_START.length, end), paste: true });
         i += end + PASTE_END.length;
         continue;
       }
@@ -255,7 +255,7 @@ export class InputParser {
         i += 1;
         continue;
       }
-      events.push({ kind: "text", text });
+      events.push({ kind: "text", text, paste: false });
       i += text.length;
     }
     this.buffer = this.buffer.slice(i);

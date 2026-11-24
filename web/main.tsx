@@ -1,4 +1,5 @@
 import { Excalidraw, exportToBlob, getSceneVersion, serializeAsJSON } from "@excalidraw/excalidraw";
+import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import { createRoot } from "react-dom/client";
@@ -22,6 +23,14 @@ type Bridge = {
   // For the --native editor's toolbar, which the terminal draws.
   activeTool(): string;
   setTool(type: string): void;
+  // For the --native editor's text caret: the text element being edited, and the view.
+  editingText(): EditingText | null;
+};
+export type EditingText = {
+  element: ExcalidrawTextElement;
+  zoom: number;
+  scrollX: number;
+  scrollY: number;
 };
 type ToolChoice = Parameters<ExcalidrawImperativeAPI["setActiveTool"]>[0];
 
@@ -50,6 +59,14 @@ function bridge(api: ExcalidrawImperativeAPI): Bridge {
     version: () => getSceneVersion(api.getSceneElementsIncludingDeleted()),
     activeTool: () => api.getAppState().activeTool.type,
     setTool: (type) => api.setActiveTool({ type } as ToolChoice),
+    editingText() {
+      const { editingTextElement, zoom, scrollX, scrollY } = api.getAppState();
+      const element = api
+        .getSceneElements()
+        .find((candidate: { id: string }) => candidate.id === editingTextElement?.id);
+      if (element?.type !== "text") return null;
+      return { element, zoom: zoom.value, scrollX, scrollY };
+    },
     async exportPng(scale) {
       const blob = await exportToBlob({
         elements: api.getSceneElements(),

@@ -46,7 +46,9 @@ On exit, `Terminal.leave()` deletes the images, pops the kitty keyboard flags, t
 
 Excalidraw's toolbar is HTML, which jsdom keeps but nothing draws, so `Terminal.toolbar()` draws the tools on the first row from `toolbarLine()` in `src/toolbar.ts`. `routeEvent()` turns a press on that row into a tool choice through `Editor.tools` and moves other mouse positions up one row. `registerFonts()` registers Excalidraw's own WOFF2 fonts from `dist/web/fonts`. Excalidraw splits each font into files that each hold a range of characters, and a browser picks the file for each character. Skia uses one file per family name, so each file gets its own name, and `expandFont()` turns a family in `ctx.font` into the list of its files.
 
-The native editor does not yet edit text or show the style panel, context menu, or library, which are HTML. Pastes and IME text are dropped.
+Excalidraw edits text in a `<textarea>` over the canvas and leaves the text being edited off the canvas. jsdom keeps the textarea but nothing draws it, so the build (`drawEditingText` in `scripts/build.ts`) lets the page keep that text on the canvas when `window.__drawEditingText` is set, and `drawCaret()` draws the caret and the selection over it from the textarea's selection and `window.tui.editingText()`. jsdom does not type into a textarea either: when the page does not handle a key, `editText()` does what a browser's textarea does (typing, Enter, Backspace, Delete, the arrows, Home, End, Shift to select, select all) and sends the `beforeinput` and `input` events Excalidraw listens for. A paste or IME commit goes into the textarea; a paste outside text editing goes to Excalidraw as a `paste` event, which adds a text element, or shapes when the text is Excalidraw's clipboard JSON.
+
+The native editor does not yet show the style panel, context menu, or library, which are HTML.
 
 ## Glossary
 
@@ -58,6 +60,6 @@ The native editor does not yet edit text or show the style panel, context menu, 
 | viewport             | The editor page's size in CSS pixels: the terminal minus the status line (and toolbar row), divided by the scale      |
 | kitty keyboard mode  | The terminal mode where every key arrives as `CSI code ; modifiers : event u`, with separate press and release events |
 | SGR pixel mouse mode | The terminal mode where mouse events arrive as `CSI < button ; x ; y M` with x and y in pixels                        |
-| bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`, `activeTool()`, `setTool()`                      |
+| bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`, `activeTool()`, `setTool()`, `editingText()`     |
 | native editor        | `NativeEditor` in `src/native.ts`: Excalidraw in a jsdom window in the CLI's process, chosen with `--native`          |
 | toolbar row          | The first terminal row in the native editor, listing the tools with their letter shortcuts                            |

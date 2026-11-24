@@ -11,12 +11,13 @@ export const TOOLS = [
   { letter: "A", type: "arrow", name: "arrow" },
   { letter: "L", type: "line", name: "line" },
   { letter: "P", type: "freedraw", name: "draw" },
+  { letter: "T", type: "text", name: "text" },
   { letter: "E", type: "eraser", name: "eraser" },
   { letter: "H", type: "hand", name: "hand" },
 ] as const;
 
 const LABELS = TOOLS.map((tool) => ` ${tool.letter} ${tool.name} `);
-const LIMITS = "  text and styles: run without --native";
+const LIMITS = "  styles and menus: run without --native";
 const ESC = "\x1b";
 
 // The toolbar row, with the active tool in reverse video.

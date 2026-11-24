@@ -58,8 +58,8 @@ describe("parser", () => {
 
   it("returns pasted and IME text as text", () => {
     expect(parse("\x1b[200~hello\nworld\x1b[201~中文")).toEqual([
-      { kind: "text", text: "hello\nworld" },
-      { kind: "text", text: "中文" },
+      { kind: "text", text: "hello\nworld", paste: true },
+      { kind: "text", text: "中文", paste: false },
     ]);
   });
 

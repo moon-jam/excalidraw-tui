@@ -7,7 +7,7 @@ import type { DOMWindow } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Frame } from "../src/editor.ts";
 import { decodeMods, InputParser } from "../src/input.ts";
-import { domCode, domKey, keyMods, NativeEditor } from "../src/native.ts";
+import { domCode, domKey, keyMods, NativeEditor, wrappedIndex } from "../src/native.ts";
 import { readScene, type Scene, writeScene } from "../src/scene.ts";
 import { routeEvent } from "../src/toolbar.ts";
 
@@ -335,6 +335,84 @@ describe("freehand drawing", () => {
     } finally {
       await view.close();
     }
+  });
+});
+
+describe("text editing", () => {
+  let view: NativeEditor;
+  let frame: () => Frame;
+  beforeAll(async () => {
+    view = await open(null, { width: 600, height: 400, scale: 1 });
+    frame = await latestFrame(view);
+  });
+  afterAll(() => view?.close());
+  const drive = async (bytes: string) => {
+    for (const event of new InputParser().feed(bytes)) await view.input(event);
+  };
+  const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
+  const typed = (text: string) => [...text].map((c) => key(c.codePointAt(0) ?? 0)).join("");
+  const click = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`;
+  const texts = async () =>
+    (
+      JSON.parse(await view.serialize()).elements as {
+        type: string;
+        text: string;
+        containerId: string | null;
+        id: string;
+        isDeleted: boolean;
+      }[]
+    ).filter((e) => e.type === "text" && !e.isDeleted);
+  const esc = key(27);
+
+  it("types with the text tool, IME text included, and shows the text while editing", async () => {
+    expect(ink(frame(), 100, 90, 200, 130)).toBe(0);
+    // t, a click, Shift+h, i, Space, then 中文 committed by an input method.
+    await drive(
+      `${key(116)}${click(100, 100)}\x1b[57441;2u\x1b[104;2;72u\x1b[104;2:3u\x1b[57441;1:3u`,
+    );
+    await drive(`${typed("i ")}中文`);
+    // Both the Latin letters and the Chinese characters are on screen before editing ends.
+    expect(ink(frame(), 100, 95, 125, 130)).toBeGreaterThan(30);
+    expect(ink(frame(), 135, 95, 170, 130)).toBeGreaterThan(30);
+    await drive(esc);
+    expect((await texts()).map((t) => t.text)).toEqual(["Hi 中文"]);
+  });
+
+  it("edits with Backspace, the arrows, Shift to select, End, and Enter", async () => {
+    const commandEnter = `\x1b[13;${process.platform === "darwin" ? 9 : 5}u`;
+    await drive(`${key(116)}${click(100, 200)}${typed("abcd")}${key(127)}`);
+    // Left twice, then Shift+Right selects "b", and X replaces it.
+    await drive("\x1b[D\x1b[D\x1b[1;2C");
+    await drive(`${typed("X")}\x1b[F${key(13)}${typed("2")}${commandEnter}`);
+    expect((await texts()).map((t) => t.text)).toContain("aXc\n2");
+  });
+
+  it("types a label into a shape after a double-click", async () => {
+    await drive(
+      `${esc}${key(114)}\x1b[<0;301;101M\x1b[<32;401;151M\x1b[<32;501;201M\x1b[<0;501;201m`,
+    );
+    await drive(`${esc}${click(400, 150)}${click(400, 150)}${typed("ok")}${esc}`);
+    const shapes = JSON.parse(await view.serialize()).elements as { type: string; id: string }[];
+    const box = shapes.find((e) => e.type === "rectangle");
+    expect((await texts()).find((t) => t.text === "ok")?.containerId).toBe(box?.id);
+  });
+
+  it("pastes into the text being edited, and pastes a new text element otherwise", async () => {
+    await drive(`${key(116)}${click(100, 300)}\x1b[200~pasted\x1b[201~${esc}`);
+    expect((await texts()).map((t) => t.text)).toContain("pasted");
+    await drive(`${esc}\x1b[<35;401;331M\x1b[200~free text\x1b[201~`);
+    expect((await texts()).map((t) => t.text)).toContain("free text");
+  });
+});
+
+describe("text positions under wrapping", () => {
+  it("map from the textarea's value to the wrapped text", () => {
+    // Excalidraw wraps "hello world" in a narrow box as "hello\nworld", replacing the space,
+    // or as "hello \nworld", adding a break; a long word breaks without a space.
+    expect(wrappedIndex("hello world", "hello\nworld", 7)).toBe(7);
+    expect(wrappedIndex("hello world", "hello \nworld", 7)).toBe(8);
+    expect(wrappedIndex("abcdef", "abc\ndef", 5)).toBe(6);
+    expect(wrappedIndex("a\nb", "a\nb", 3)).toBe(3);
   });
 });
 
