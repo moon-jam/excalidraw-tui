@@ -294,15 +294,14 @@ export function countPress(
   return { button: event.button, x: event.x, y: event.y, at, count: repeated ? last.count + 1 : 1 };
 }
 
-// The terminal reports every pixel of mouse motion and each move takes the browser about
-// a frame, so a hover move followed by another is stale. Drag moves all count. Take the
-// next event worth sending.
-export function takeNext(queue: InputEvent[]): InputEvent | undefined {
+// The terminal reports every pixel of mouse motion and each move takes the editor about
+// a frame, so a hover move followed by another is stale. Drag moves all count, since a
+// freehand stroke bends at each one, unless latestDrag says the editor only needs a drag's
+// latest position. Take the next event worth sending.
+export function takeNext(queue: InputEvent[], latestDrag = false): InputEvent | undefined {
+  const stale = (event: InputEvent | undefined) =>
+    event?.kind === "mouse" && event.action === "move" && (latestDrag || !event.drag);
   let event = queue.shift();
-  while (event && isMove(event) && queue[0] && isMove(queue[0])) event = queue.shift();
+  while (stale(event) && stale(queue[0])) event = queue.shift();
   return event;
-}
-
-function isMove(event: InputEvent): boolean {
-  return event.kind === "mouse" && event.action === "move" && !event.drag;
 }

@@ -35,6 +35,9 @@ export interface Editor {
   close(): Promise<void>;
   // Set when frames do not show Excalidraw's toolbar, so the terminal draws its own.
   tools?: Tools;
+  // Set when a drag only needs its latest position, because the editor has no freehand
+  // drawing; see takeNext().
+  latestDrag?: boolean;
 }
 
 // Excalidraw's active tool, by its type name: "selection", "rectangle", ...

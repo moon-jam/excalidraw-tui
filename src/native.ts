@@ -68,6 +68,7 @@ export class NativeEditor implements Editor {
     return editor;
   }
 
+  latestDrag = true;
   tools: Tools = {
     active: async () => this.window.tui?.activeTool() ?? "selection",
     select: async (type) => {

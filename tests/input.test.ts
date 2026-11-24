@@ -106,6 +106,17 @@ describe("dragging", () => {
     expect(taken).toHaveLength(3);
   });
 
+  it("keeps only the latest drag point for an editor without freehand drawing", () => {
+    const queue = parse("\x1b[<32;1;1M\x1b[<32;2;9M\x1b[<0;3;1m\x1b[<32;4;1M");
+    const taken = [];
+    for (let event = takeNext(queue, true); event; event = takeNext(queue, true)) taken.push(event);
+    expect(taken.map((e) => (e.kind === "mouse" ? `${e.action}@${e.x}` : e.kind))).toEqual([
+      "move@1",
+      "up@2",
+      "move@3",
+    ]);
+  });
+
   it("ignores an auto-repeated Ctrl+Q, so holding the key does not confirm a discard", () => {
     const [press, repeat] = parse("\x1b[113;5u\x1b[113;5:2u");
     expect(press && isShortcut(press, "q")).toBe(true);

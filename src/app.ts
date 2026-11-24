@@ -159,7 +159,8 @@ async function session(
     const pending: InputEvent[] = [];
     // Runs on the queue, so only one drain runs at a time; later drains find it empty.
     const drain = async () => {
-      for (let event = takeNext(pending); event; event = takeNext(pending)) await handle(event);
+      const next = () => takeNext(pending, editor.latestDrag);
+      for (let event = next(); event; event = next()) await handle(event);
     };
     terminal.onEvent((event) => {
       pending.push(event);
