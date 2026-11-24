@@ -5,10 +5,11 @@
 //   npm run build && node scripts/compare-engines.ts [part of a case name]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type Canvas, createCanvas, ImageData, loadImage } from "@napi-rs/canvas";
-import { ChromeEditor, type Frame, type Viewport } from "../src/editor.ts";
+import { ChromeEditor, type Viewport } from "../src/editor.ts";
 import { InputParser } from "../src/input.ts";
 import { NativeEditor } from "../src/native.ts";
 import { readScene } from "../src/scene.ts";
+import { Screen } from "../tests/screen.ts";
 
 const VIEW: Viewport = { width: 1200, height: 800, scale: 2 };
 // Right of the properties panel, under the toolbar's hint, above the zoom buttons, in CSS
@@ -88,14 +89,15 @@ async function pictures(test: Case): Promise<[Canvas, Canvas]> {
   }
   const native = await NativeEditor.open(options);
   try {
-    let frame: Frame | undefined;
-    await native.onFrame((latest) => {
-      frame = latest;
-    });
+    // The drawing and the controls arrive as separate images and partial updates; compose
+    // them as kitty does.
+    const screen = new Screen();
+    await native.onFrame((frame) => screen.apply(frame));
     for (const step of test.steps) {
       for (const event of new InputParser().feed(step)) await native.input(event);
     }
-    if (frame?.format !== "rgba") throw new Error("the native editor sent no frame");
+    const frame = screen.frame();
+    if (frame.format !== "rgba") throw new Error("the native editor sent no frame");
     const raw = createCanvas(frame.width, frame.height);
     const pixels = new Uint8ClampedArray(
       frame.data.buffer,
