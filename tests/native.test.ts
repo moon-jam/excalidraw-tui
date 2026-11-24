@@ -722,6 +722,18 @@ describe("text editing", () => {
     expect((await texts()).map((t) => t.text)).toContain("你好世界");
   });
 
+  it("says where the caret is while editing, for kitty's input method preedit", async () => {
+    await drive(`${key(116)}${click(600, 400)}${typed("Hi")}`);
+    const caret = view.caret();
+    // Right of the click, after "Hi", within the line's height (the view is at scale 1).
+    expect(caret?.x).toBeGreaterThan(605);
+    expect(caret?.x).toBeLessThan(660);
+    expect(caret?.y).toBeGreaterThan(395);
+    expect(caret?.y).toBeLessThan(430);
+    await drive(esc);
+    expect(view.caret()).toBeUndefined();
+  });
+
   it("pastes into the text being edited, and pastes a new text element otherwise", async () => {
     await drive(`${key(116)}${click(400, 300)}\x1b[200~pasted\x1b[201~${esc}`);
     expect((await texts()).map((t) => t.text)).toContain("pasted");

@@ -44,6 +44,8 @@ export interface Editor {
   onDisconnect(listener: () => void): void;
   // The listener gets the text each time Excalidraw copies, for the system clipboard.
   onClipboard?(listener: (text: string) => void): void;
+  // Where the text caret is in the frame's pixels, while text is being edited.
+  caret?(): { x: number; y: number } | undefined;
   close(): Promise<void>;
   // Set when a drag only needs its latest position: each move costs the editor a frame, and
   // Excalidraw handles one drag move per animation frame anyway; see takeNext().

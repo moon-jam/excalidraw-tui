@@ -32,6 +32,7 @@ export class Terminal {
   private listener?: (event: InputEvent) => void;
   private frame = 0;
   private written = 0;
+  private ime?: { row: number; column: number };
   private active = false;
 
   private input: NodeJS.ReadStream;
@@ -127,17 +128,31 @@ export class Terminal {
     );
     writeFileSync(path, frame.data);
     if (frame.rect) {
-      this.output.write(editFile(id, path, frame.rect));
+      this.output.write(editFile(id, path, frame.rect) + this.park());
     } else {
-      const z = frame.layer === "scene" ? 0 : 1;
-      this.output.write(moveTo(1, 1) + placeFile(id, path, this.columns, this.rows - 1, frame, z));
+      // Under the text (a negative z), so the text kitty draws over the cells, such as an
+      // input method's preedit, shows above the images. The controls go above the drawing.
+      const z = frame.layer === "scene" ? -2 : -1;
+      const image = placeFile(id, path, this.columns, this.rows - 1, frame, z);
+      this.output.write(moveTo(1, 1) + image + this.park());
     }
+  }
+
+  // Where kitty draws an input method's preedit: the cell under the text caret while text is
+  // being edited, or none. kitty puts the preedit at the cursor, hidden or not.
+  imeAt(cell: { row: number; column: number } | undefined): void {
+    this.ime = cell;
+    if (this.active) this.output.write(this.park());
+  }
+
+  private park(): string {
+    return this.ime ? moveTo(this.ime.row, this.ime.column) : moveTo(this.rows, 1);
   }
 
   // Put text on the system clipboard with OSC 52, which kitty allows by default.
   copy(text: string): void {
     if (!this.active) return;
-    this.output.write(copyToClipboard(text));
+    this.output.write(copyToClipboard(text) + this.park());
   }
 
   // Clear the text and every image, before the editor redraws everything at a new size.
@@ -149,7 +164,7 @@ export class Terminal {
 
   status(text: string): void {
     if (!this.active) return;
-    this.output.write(statusLine(this.rows, text, this.columns));
+    this.output.write(statusLine(this.rows, text, this.columns) + this.park());
   }
 
   private handleData = (chunk: string): void => {

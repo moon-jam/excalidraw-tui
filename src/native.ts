@@ -50,6 +50,8 @@ export class NativeEditor implements Editor {
   // The element a press went to, which gets the moves and the release until the button comes
   // up, as with pointer capture.
   private pressed?: Element;
+  // The middle of the text caret in the frame's pixels, while text is being edited.
+  private caretAt?: { x: number; y: number };
 
   private constructor(page: Page) {
     this.window = page.window;
@@ -165,6 +167,11 @@ export class NativeEditor implements Editor {
         return;
     }
     await this.settle();
+  }
+
+  // Where the text caret is in the frame's pixels, or undefined when no text is being edited.
+  caret(): { x: number; y: number } | undefined {
+    return this.caretAt;
   }
 
   onClipboard(listener: (text: string) => void): void {
@@ -436,6 +443,7 @@ export class NativeEditor implements Editor {
   // element: lines lineHeight apart, aligned within the element's width, then rotated, scrolled,
   // and zoomed with the element.
   private drawCaret(context: CanvasRenderingContext2D): void {
+    this.caretAt = undefined;
     const area = this.window.document.activeElement;
     const editing = this.window.tui?.editingText();
     if (!(area instanceof this.window.HTMLTextAreaElement) || !editing) return;
@@ -467,6 +475,9 @@ export class NativeEditor implements Editor {
       const top = index * lineHeight;
       if (start === end && start >= lineStart && start <= lineEnd) {
         context.fillRect(x(start), top, 1, lineHeight);
+        const m = context.getTransform();
+        const [cx, cy] = [x(start), top + lineHeight / 2];
+        this.caretAt = { x: m.a * cx + m.c * cy + m.e, y: m.b * cx + m.d * cy + m.f };
       } else if (start < end && start <= lineEnd && end >= lineStart) {
         // The selection's color sits behind the text, like a browser's: multiply darkens
         // the paper and keeps the dark text. The dark theme's filter comes after.

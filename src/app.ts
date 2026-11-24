@@ -130,6 +130,17 @@ async function session(
         return show();
       }
       await editor.input(event);
+      // kitty draws an input method's preedit at the cursor, so keep it under the text caret.
+      const caret = editor.caret?.();
+      const cell = capabilities.cell;
+      terminal.imeAt(
+        caret && cell
+          ? {
+              row: Math.floor(caret.y / cell.height) + 1,
+              column: Math.floor(caret.x / cell.width) + 1,
+            }
+          : undefined,
+      );
       // Pointer motion and key releases do not change the drawing, so keep the notice.
       const passive =
         (event.kind === "mouse" && event.action === "move") ||
