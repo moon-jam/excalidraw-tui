@@ -61,10 +61,13 @@ export class Editor {
     try {
       // The CLI restores the terminal on signals, so Playwright must not exit on them first.
       const signals = { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
+      // Headless Chrome paces frames at 60 Hz, and a full-resolution screenshot waits about
+      // three of them. Without the frame limit it takes about 36 ms instead of 50 ms.
+      const args = ["--disable-gpu-vsync", "--disable-frame-rate-limit"];
       browser = await chromium.launch(
         options.browser
-          ? { executablePath: options.browser, headless: true, ...signals }
-          : { channel: "chrome", headless: true, ...signals },
+          ? { executablePath: options.browser, headless: true, args, ...signals }
+          : { channel: "chrome", headless: true, args, ...signals },
       );
     } catch (error) {
       server.close();
