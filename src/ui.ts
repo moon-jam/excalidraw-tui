@@ -133,6 +133,9 @@ export class Overlay {
   // shadows and icons take longer to draw than a frame.
   private layer: Canvas;
   private layerDrawn = false;
+  // What the layer shows, to skip repainting when Excalidraw's HTML changed but the controls
+  // look the same, as at the start of every drag.
+  private drawnSignature = "";
   private Image: typeof CanvasImage;
 
   // size is the view's size in CSS pixels, read at each layout.
@@ -153,6 +156,12 @@ export class Overlay {
   // The HTML or the view changed, so place the controls again before the next use.
   invalidate(): void {
     this.stale = true;
+  }
+
+  // The terminal dropped its images, so paint the layer again even if it looks the same.
+  forgetPainted(): void {
+    this.stale = true;
+    this.drawnSignature = "";
   }
 
   // Every control from Excalidraw's HTML as it is now.
@@ -227,11 +236,24 @@ export class Overlay {
     if (this.layerDrawn && this.layer.width === width && this.layer.height === height) {
       return undefined;
     }
+    this.layerDrawn = true;
+    const signature = JSON.stringify([
+      width,
+      height,
+      items.map((item) => ({
+        ...item,
+        element: undefined,
+        hovered: item.element !== undefined && item.element === this.hovered,
+        icon: item.icon && { ...item.icon, svg: item.icon.svg.outerHTML },
+      })),
+    ]);
+    // Painting the shadows and reading the layer back took about 80 ms.
+    if (signature === this.drawnSignature) return undefined;
+    this.drawnSignature = signature;
     Object.assign(this.layer, { width, height });
     const layer = this.layer.getContext("2d");
     layer.clearRect(0, 0, width, height);
     for (const item of items) this.paint(layer, item, scale);
-    this.layerDrawn = true;
     return this.layer;
   }
 

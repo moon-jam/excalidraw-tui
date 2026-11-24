@@ -123,7 +123,7 @@ export class NativeEditor implements Editor {
     // The terminal cleared its images, so the next frames must be whole ones.
     this.lastScene = undefined;
     this.lastControls = undefined;
-    this.overlay.invalidate();
+    this.overlay.forgetPainted();
     this.window.dispatchEvent(new this.window.Event("resize"));
     // Send the frames even when the size did not change and nothing repaints.
     this.dirty = true;
