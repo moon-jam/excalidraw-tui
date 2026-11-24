@@ -135,6 +135,62 @@ describe("native editor", () => {
   });
 });
 
+describe("native shapes and gestures", () => {
+  let view: NativeEditor;
+  beforeAll(async () => {
+    view = await open(null);
+  });
+  afterAll(() => view?.close());
+  const drive = async (bytes: string) => {
+    for (const event of new InputParser().feed(bytes)) await view.input(event);
+  };
+  const shapes = async () =>
+    (JSON.parse(await view.serialize()).elements as (Element & { isDeleted: boolean })[])
+      .filter((e) => !e.isDeleted)
+      .map((e) => `${e.type} ${Math.round(e.x)},${Math.round(e.y)} ${e.width}x${e.height}`);
+  const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
+  const esc = key(27);
+  const drag = (x0: number, y0: number, x1: number, y1: number) =>
+    `\x1b[<0;${x0 + 1};${y0 + 1}M\x1b[<32;${(x0 + x1) / 2 + 1};${(y0 + y1) / 2 + 1}M` +
+    `\x1b[<32;${x1 + 1};${y1 + 1}M\x1b[<0;${x1 + 1};${y1 + 1}m`;
+
+  it("draws diamonds, ellipses, arrows, and lines", async () => {
+    // d, o, a, l
+    for (const [index, code] of [100, 111, 97, 108].entries()) {
+      await drive(key(code) + drag(100 + 150 * index, 100, 180 + 150 * index, 180) + esc);
+    }
+    expect(await shapes()).toEqual([
+      "diamond 100,100 80x80",
+      "ellipse 250,100 80x80",
+      "arrow 400,100 80x80",
+      "line 550,100 80x80",
+    ]);
+  });
+
+  it("resizes a shape from its corner handle", async () => {
+    await drive(esc + key(114) + drag(100, 300, 300, 400));
+    await drive(drag(304, 404, 344, 444));
+    expect((await shapes()).at(-1)).toBe("rectangle 100,300 240x140");
+  });
+
+  it("pans with Space held and with the hand tool", async () => {
+    await drive(`${esc}\x1b[32u${drag(600, 500, 650, 560)}\x1b[32;1:3u`);
+    await drive(key(114) + drag(100, 300, 300, 400));
+    expect((await shapes()).at(-1)).toBe("rectangle 50,240 200x100");
+    await drive(esc + key(104) + drag(600, 500, 620, 530) + key(118));
+    await drive(key(114) + drag(100, 300, 300, 400));
+    expect((await shapes()).at(-1)).toBe("rectangle 30,210 200x100");
+  });
+
+  it("erases the shapes the eraser crosses", async () => {
+    // The view moved by 70, 90, so the diamond and ellipse now sit on screen row 210..290.
+    const moves = Array.from({ length: 40 }, (_, i) => `\x1b[<32;${1 + i * 10};231M`).join("");
+    await drive(`${esc}${key(101)}\x1b[<0;1;231M${moves}\x1b[<0;401;231m`);
+    expect((await shapes()).filter((s) => /^(diamond|ellipse)/.test(s))).toEqual([]);
+    expect(await shapes()).toHaveLength(5);
+  });
+});
+
 describe("native frames", () => {
   it("are raw RGBA at the terminal's pixel size, with no background", async () => {
     const retina = await open(null, { width: 400, height: 300, scale: 2 });
