@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import type { DOMWindow } from "jsdom";
-import type { Editor, EditorOptions, Frame, Tools, Viewport } from "./editor.ts";
+import type { Editor, EditorOptions, Frame, Viewport } from "./editor.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
+import { Overlay } from "./ui.ts";
 
 const WHEEL_STEP = 60;
 // The 2D context methods that change pixels. A call to any of them means a new frame.
@@ -40,6 +41,11 @@ export class NativeEditor implements Editor {
   private flushQueued = false;
   private buttons = 0;
   private lastPress: Press = { button: "", x: 0, y: 0, at: 0, count: 0 };
+  private overlay: Overlay;
+  private clipboard: Clipboard;
+  // The element a press went to, which gets the moves and the release until the button comes
+  // up, as with pointer capture.
+  private pressed?: Element;
 
   private constructor(page: Page) {
     this.window = page.window;
@@ -47,9 +53,21 @@ export class NativeEditor implements Editor {
     this.size = page.size;
     this.composite = page.composite;
     this.dark = page.dark;
+    this.overlay = page.overlay;
+    this.clipboard = page.clipboard;
     page.onPaint(() => {
       this.dirty = true;
       this.queueFlush();
+    });
+    // Excalidraw's controls are HTML, so a change to the HTML is a change to the picture.
+    new this.window.MutationObserver(() => {
+      this.overlay.invalidate();
+      this.repaint();
+    }).observe(this.window.document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
     });
   }
 
@@ -69,13 +87,6 @@ export class NativeEditor implements Editor {
   }
 
   latestDrag = true;
-  tools: Tools = {
-    active: async () => this.window.tui?.activeTool() ?? "selection",
-    select: async (type) => {
-      this.window.tui?.setTool(type);
-      await this.settle();
-    },
-  };
 
   async serialize(): Promise<string> {
     const json = this.window.tui?.serialize();
@@ -97,6 +108,7 @@ export class NativeEditor implements Editor {
 
   async resize(viewport: Viewport): Promise<void> {
     Object.assign(this.size, viewport);
+    this.overlay.invalidate();
     this.window.dispatchEvent(new this.window.Event("resize"));
     await this.settle();
   }
@@ -107,6 +119,16 @@ export class NativeEditor implements Editor {
         this.mouse(event);
         break;
       case "wheel":
+        if (
+          this.overlay.scroll(
+            event.x / this.size.scale,
+            event.y / this.size.scale,
+            event.dy * WHEEL_STEP,
+          )
+        ) {
+          this.repaint();
+          break;
+        }
         this.canvas().dispatchEvent(
           new this.window.WheelEvent("wheel", {
             ...this.pointer(event),
@@ -125,6 +147,10 @@ export class NativeEditor implements Editor {
         return;
     }
     await this.settle();
+  }
+
+  onClipboard(listener: (text: string) => void): void {
+    this.clipboard.onCopy = listener;
   }
 
   onDisconnect(_listener: () => void): void {
@@ -172,6 +198,10 @@ export class NativeEditor implements Editor {
     context.clearRect(0, 0, width, height);
     for (const layer of layers) context.drawImage(layer as HTMLCanvasElement, 0, 0);
     this.drawCaret(context);
+    context.save();
+    context.filter = "none";
+    this.overlay.draw(context as unknown as Parameters<Overlay["draw"]>[0], this.size.scale);
+    context.restore();
     const { data } = context.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     if (this.lastPixels?.equals(pixels)) return;
@@ -207,38 +237,80 @@ export class NativeEditor implements Editor {
     };
   }
 
-  // Send what a browser sends for a mouse action: pointer events, then mouse events, then a
-  // click and, for a second click in place, a dblclick.
+  // Send what a browser sends for a mouse action to the element under the pointer, which is
+  // one of Excalidraw's controls or else the canvas: pointer events, then mouse events, then a
+  // click and, for a second click in place, a dblclick. A right press also opens the context
+  // menu, as on macOS.
   private mouse(event: Extract<InputEvent, { kind: "mouse" }>): void {
     const canvas = this.canvas();
     const { PointerEvent, MouseEvent } = this.window;
+    const at = { x: event.x / this.size.scale, y: event.y / this.size.scale };
+    const over = this.overlay.elementAt(at.x, at.y) ?? canvas;
+    const target = this.pressed ?? over;
     const pointer = { pointerId: 1, pointerType: "mouse", isPrimary: true };
     if (event.action === "move") {
+      if (this.overlay.hover(at.x, at.y)) this.repaint();
       const init = { ...this.pointer(event), ...pointer, pressure: this.buttons ? 0.5 : 0 };
-      canvas.dispatchEvent(new PointerEvent("pointermove", init));
-      canvas.dispatchEvent(new MouseEvent("mousemove", init));
+      target.dispatchEvent(new PointerEvent("pointermove", init));
+      target.dispatchEvent(new MouseEvent("mousemove", init));
+      if (this.buttons) this.slide(target, at.x);
       return;
     }
     const { button, bit } = BUTTONS[event.button];
     if (event.action === "down") {
       this.lastPress = countPress(this.lastPress, event, Date.now(), 5 * this.size.scale);
       this.buttons |= bit;
+      this.pressed = target;
     } else {
       this.buttons &= ~bit;
+      if (!this.buttons) this.pressed = undefined;
     }
     const init = { ...this.pointer(event), ...pointer, button, pressure: this.buttons ? 0.5 : 0 };
     const detail = this.lastPress.count;
-    canvas.dispatchEvent(new PointerEvent(`pointer${event.action}`, init));
-    canvas.dispatchEvent(new MouseEvent(`mouse${event.action}`, { ...init, detail }));
-    if (event.action === "down") return;
-    canvas.dispatchEvent(new MouseEvent("click", { ...init, detail }));
-    if (detail === 2) canvas.dispatchEvent(new MouseEvent("dblclick", { ...init, detail }));
+    target.dispatchEvent(new PointerEvent(`pointer${event.action}`, init));
+    target.dispatchEvent(new MouseEvent(`mouse${event.action}`, { ...init, detail }));
+    if (event.action === "down") {
+      this.slide(target, at.x);
+      if (event.button === "right") {
+        this.overlay.menuAt = at;
+        target.dispatchEvent(new MouseEvent("contextmenu", { ...init, detail }));
+      }
+      return;
+    }
+    // A click goes where both the press and the release were.
+    if (target !== over) return;
+    target.dispatchEvent(new MouseEvent("click", { ...init, detail }));
+    if (detail === 2) target.dispatchEvent(new MouseEvent("dblclick", { ...init, detail }));
+  }
+
+  // A press or drag on a range input (the opacity slider) sets its value from the pointer, as a
+  // browser does, with the input event React listens for.
+  private slide(target: Element, x: number): void {
+    if (!(target instanceof this.window.HTMLInputElement) || target.type !== "range") return;
+    const box = this.overlay.boxOf(target);
+    if (!box) return;
+    const [min, max, step] = [target.min, target.max, target.step].map(Number) as [
+      number,
+      number,
+      number,
+    ];
+    const share = Math.min(1, Math.max(0, (x - box.x - 8) / (box.width - 16)));
+    const value = min + Math.round((share * (max - min)) / (step || 1)) * (step || 1);
+    if (Number(target.value) === value) return;
+    // React keeps its own copy of an input's value, so set it the way the browser does.
+    const setter = Object.getOwnPropertyDescriptor(
+      this.window.HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(target, `${value}`);
+    target.dispatchEvent(new this.window.Event("input", { bubbles: true }));
+    target.dispatchEvent(new this.window.Event("change", { bubbles: true }));
   }
 
   // Send the keyboard event to the focused element. In the textarea Excalidraw edits text in,
   // a key the page did not handle then does what it does in a browser's textarea.
   private key(event: Extract<InputEvent, { kind: "key" }>): void {
-    const { document, KeyboardEvent, HTMLTextAreaElement } = this.window;
+    const { document, KeyboardEvent } = this.window;
     const target = document.activeElement ?? document.body;
     const mods = keyMods(event);
     const key = domKey(event);
@@ -253,17 +325,39 @@ export class NativeEditor implements Editor {
         composed: true,
       }),
     );
-    if (event.action === "down" && unhandled && target instanceof HTMLTextAreaElement) {
+    if (event.action !== "down" || !unhandled) return;
+    if (this.editable(target)) {
       editText(target, key, mods);
       this.repaint();
+      return;
     }
+    // A browser turns the copy, cut, and paste shortcuts into clipboard events, which
+    // Excalidraw listens for. Pastes read this editor's clipboard; see stubBrowser().
+    const command = process.platform === "darwin" ? mods.meta : mods.ctrl;
+    const action = { c: "copy", x: "cut", v: "paste" }[key.toLowerCase()];
+    if (command && action) {
+      const data = new this.window.DataTransfer();
+      if (action === "paste") data.setData("text/plain", this.clipboard.text);
+      const init = { clipboardData: data, bubbles: true, cancelable: true };
+      target.dispatchEvent(new this.window.ClipboardEvent(action, init));
+    }
+  }
+
+  // A text field the keys type into: the textarea Excalidraw edits text in, or an input such
+  // as the color picker's hex code.
+  private editable(element: Element): element is HTMLTextAreaElement | HTMLInputElement {
+    const { HTMLTextAreaElement, HTMLInputElement } = this.window;
+    return (
+      element instanceof HTMLTextAreaElement ||
+      (element instanceof HTMLInputElement && ["text", "search"].includes(element.type))
+    );
   }
 
   // A paste or IME commit goes into the text being edited. A paste outside text editing goes
   // to Excalidraw, which adds it as a text element, or as shapes when it holds Excalidraw's
   // clipboard JSON.
   private text(event: Extract<InputEvent, { kind: "text" }>): void {
-    const { document, HTMLTextAreaElement } = this.window;
+    const { document } = this.window;
     const area = document.activeElement;
     const paste = () => {
       const data = new this.window.DataTransfer();
@@ -271,7 +365,7 @@ export class NativeEditor implements Editor {
       const init = { clipboardData: data, bubbles: true, cancelable: true };
       return (area ?? document).dispatchEvent(new this.window.ClipboardEvent("paste", init));
     };
-    if (area instanceof HTMLTextAreaElement) {
+    if (area && this.editable(area)) {
       if (!event.paste || paste()) {
         replaceText(area, event.text, event.paste ? "insertFromPaste" : "insertText");
         this.repaint();
@@ -288,7 +382,7 @@ export class NativeEditor implements Editor {
   }
 
   // A browser draws the caret and the selected text of the textarea Excalidraw edits text in.
-  // The canvas shows the text itself (see drawEditingText in scripts/build.ts), so draw the
+  // The canvas shows the text itself (see NATIVE_PATCHES in scripts/build.ts), so draw the
   // caret and the selection over it, placed the way Excalidraw places each line of a text
   // element: lines lineHeight apart, aligned within the element's width, then rotated, scrolled,
   // and zoomed with the element.
@@ -342,8 +436,10 @@ export class NativeEditor implements Editor {
 // Cmd+A or Ctrl+A to select everything.
 // shortcut: no word-wise moves or deletes (Alt or Ctrl with an arrow or Backspace), and no
 // textarea undo; add them if people miss them.
-function editText(area: HTMLTextAreaElement, key: string, mods: Mods): void {
-  const { value, selectionStart: start, selectionEnd: end } = area;
+function editText(area: HTMLTextAreaElement | HTMLInputElement, key: string, mods: Mods): void {
+  const { value } = area;
+  const start = area.selectionStart ?? 0;
+  const end = area.selectionEnd ?? 0;
   const backward = area.selectionDirection === "backward";
   const anchor = backward ? end : start;
   const focus = backward ? start : end;
@@ -381,7 +477,7 @@ function editText(area: HTMLTextAreaElement, key: string, mods: Mods): void {
   } else if (key.toLowerCase() === "a" && command) {
     area.setSelectionRange(0, value.length);
   } else if (key === "Enter" && !command) {
-    replaceText(area, "\n", "insertLineBreak");
+    if (area.tagName === "TEXTAREA") replaceText(area, "\n", "insertLineBreak");
   } else if (key === "Backspace" || key === "Delete") {
     if (start === end) {
       const [from, to] =
@@ -397,11 +493,15 @@ function editText(area: HTMLTextAreaElement, key: string, mods: Mods): void {
 
 // Replace the textarea's selection with text, with the beforeinput and input events a browser
 // sends. Excalidraw updates the text element on input.
-function replaceText(area: HTMLTextAreaElement, text: string, inputType: string): void {
+function replaceText(
+  area: HTMLTextAreaElement | HTMLInputElement,
+  text: string,
+  inputType: string,
+): void {
   const { InputEvent } = area.ownerDocument.defaultView as unknown as typeof globalThis;
   const init = { inputType, data: text || null, bubbles: true };
   if (!area.dispatchEvent(new InputEvent("beforeinput", { ...init, cancelable: true }))) return;
-  area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+  area.setRangeText(text, area.selectionStart ?? 0, area.selectionEnd ?? 0, "end");
   area.dispatchEvent(new InputEvent("input", init));
 }
 
@@ -481,12 +581,18 @@ export function domCode(key: string): string {
   return [...key].length === 1 ? "" : key;
 }
 
+// What Excalidraw copies, for its own pastes and for the terminal to put on the system
+// clipboard.
+type Clipboard = { text: string; onCopy?: (text: string) => void };
+
 type Page = {
   window: DOMWindow;
   scheduler: Scheduler;
   size: Viewport;
   composite: CanvasRenderingContext2D;
   dark: boolean;
+  overlay: Overlay;
+  clipboard: Clipboard;
   onPaint(listener: () => void): void;
 };
 
@@ -498,7 +604,6 @@ let fontsRegistered = false;
 const CHUNKS = new Map<string, string>();
 // Folders in Excalidraw's dist/prod/fonts and the family names Excalidraw asks for.
 const FAMILY_DIRS: Record<string, string> = {
-  Assistant: "Assistant",
   Cascadia: "Cascadia",
   ComicShanns: "Comic Shanns",
   Excalifont: "Excalifont",
@@ -509,6 +614,10 @@ const FAMILY_DIRS: Record<string, string> = {
   Xiaolai: "Xiaolai",
 };
 function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: string) {
+  // Excalidraw's UI font, one file per weight.
+  for (const file of readdirSync(join(dir, "Assistant"))) {
+    canvas.GlobalFonts.registerFromPath(join(dir, "Assistant", file), "Assistant");
+  }
   for (const [folder, family] of Object.entries(FAMILY_DIRS)) {
     const names = readdirSync(join(dir, folder)).map((file, index) => {
       const name = `${family} ${index}`;
@@ -562,7 +671,8 @@ async function openPage(options: EditorOptions): Promise<Page> {
   const window = dom.window;
   const size = { ...options.viewport };
   const scheduler = new Scheduler(window);
-  stubBrowser(window, size);
+  const clipboard: Clipboard = { text: "" };
+  stubBrowser(window, size, clipboard);
   const composite = window.document.createElement("canvas").getContext("2d");
   if (!composite) throw new Error("@napi-rs/canvas did not create a canvas.");
   const paintListeners: (() => void)[] = [];
@@ -573,7 +683,7 @@ async function openPage(options: EditorOptions): Promise<Page> {
   Object.assign(window, {
     __scene: options.scene,
     __view: { transparent: options.transparent ?? false, theme: options.theme ?? "light" },
-    __drawEditingText: true,
+    __tuiNative: true,
   });
   window.eval(readFileSync(join(options.webDir, "main.js"), "utf8"));
   return {
@@ -581,7 +691,12 @@ async function openPage(options: EditorOptions): Promise<Page> {
     scheduler,
     size,
     composite,
+    clipboard,
     dark: options.theme === "dark",
+    overlay: new Overlay(window, size, options.theme === "dark", {
+      Image: canvas.Image,
+      layer: canvas.createCanvas(1, 1),
+    }),
     onPaint: (listener) => paintListeners.push(listener),
   };
 }
@@ -620,7 +735,7 @@ function watchPaint(window: DOMWindow, onPaint: () => void): void {
 }
 
 // What a browser has and jsdom does not, so Excalidraw runs as it does in Chrome.
-function stubBrowser(window: DOMWindow, size: Viewport): void {
+function stubBrowser(window: DOMWindow, size: Viewport, clipboard: Clipboard): void {
   const define = (target: object, values: Record<string, () => unknown>) => {
     for (const [name, get] of Object.entries(values)) {
       Object.defineProperty(target, name, { get, configurable: true });
@@ -644,7 +759,19 @@ function stubBrowser(window: DOMWindow, size: Viewport): void {
   });
   // Excalidraw picks Cmd or Ctrl for its shortcuts from the platform, as in Chrome.
   const platform = { darwin: "MacIntel", win32: "Win32" }[process.platform as string] ?? "Linux";
-  define(window.navigator, { platform: () => platform });
+  define(window.navigator, {
+    platform: () => platform,
+    // Excalidraw copies with writeText and pastes from its context menu with readText. Reading
+    // the system clipboard would need the terminal to ask the user each time, so a paste from
+    // the menu gets what this editor copied last; a paste through the terminal brings any text.
+    clipboard: () => ({
+      writeText: async (text: string) => {
+        clipboard.text = text;
+        clipboard.onCopy?.(text);
+      },
+      readText: async () => clipboard.text,
+    }),
+  });
   const media = { matches: false, addListener() {}, removeListener() {} };
   Object.assign(window, {
     matchMedia: (query: string) => ({ ...media, media: query, ...noListeners }),

@@ -13,24 +13,36 @@ cpSync("web/index.html", "dist/web/index.html");
 cpSync("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "dist/web/fonts", {
   recursive: true,
 });
-// Excalidraw leaves the text being edited off the canvas, because a browser shows it in a
-// <textarea> above the canvas. The --native editor draws no HTML, so it sets
-// window.__drawEditingText and Excalidraw keeps that text on the canvas.
-const drawEditingText: Plugin = {
-  name: "draw-editing-text",
+// Two changes to Excalidraw for the --native editor, which sets window.__tuiNative and draws
+// no HTML. Each pattern must match once, so an Excalidraw update that moves the code fails the
+// build instead of quietly dropping the change.
+const NATIVE_PATCHES = [
+  {
+    // A browser shows the text being edited in a <textarea> above the canvas, so Excalidraw
+    // leaves it off the canvas: (!editing || editing.type !== "text" || element.id !== editing.id).
+    // Keep it on the canvas.
+    find: /\(!(\w+)\|\|\1\.type!=="text"\|\|(\w+)\.id!==\1\.id\)/g,
+    replace: '(!$1||$1.type!=="text"||$2.id!==$1.id||window.__tuiNative)',
+  },
+  {
+    // Excalidraw switches to its phone layout in a small view; src/ui.ts draws the desktop one.
+    find: /"isMobileBreakpoint",\((\w+),(\w+)\)=>/g,
+    replace: '"isMobileBreakpoint",($1,$2)=>window.__tuiNative?!1:',
+  },
+];
+const patchForNative: Plugin = {
+  name: "patch-for-native",
   setup(build) {
     build.onLoad(
       { filter: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/]index\.js$/ },
       ({ path }) => {
-        const source = readFileSync(path, "utf8");
-        // The filter for the static canvas: (!editing || editing.type !== "text" || element.id !== editing.id)
-        const skip = /\(!(\w+)\|\|\1\.type!=="text"\|\|(\w+)\.id!==\1\.id\)/g;
-        const found = source.match(skip)?.length ?? 0;
-        if (found !== 1) {
-          throw new Error(`Expected one editing-text filter in ${path}, found ${found}.`);
+        let source = readFileSync(path, "utf8");
+        for (const { find, replace } of NATIVE_PATCHES) {
+          const found = source.match(find)?.length ?? 0;
+          if (found !== 1) throw new Error(`Expected ${find} once in ${path}, found ${found}.`);
+          source = source.replace(find, replace);
         }
-        const keep = '(!$1||$1.type!=="text"||$2.id!==$1.id||window.__drawEditingText)';
-        return { contents: source.replace(skip, keep), loader: "js" };
+        return { contents: source, loader: "js" };
       },
     );
   },
@@ -44,7 +56,7 @@ const page: BuildOptions = {
   conditions: ["production"],
   define: { "process.env.NODE_ENV": '"production"' },
   loader: { ".woff2": "file", ".ttf": "file" },
-  plugins: [drawEditingText],
+  plugins: [patchForNative],
   logLevel: watch ? "info" : "warning",
 };
 

@@ -5,7 +5,6 @@ import { type InputEvent, isShortcut, takeNext } from "./input.ts";
 import { NativeEditor } from "./native.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
-import { routeEvent } from "./toolbar.ts";
 
 export type AppOptions = { webDir: string; browser?: string; scale?: number; native?: boolean };
 
@@ -59,17 +58,16 @@ export async function run(file: string, options: AppOptions): Promise<void> {
         "This terminal does not support the kitty graphics protocol. Run excalidraw-tui in kitty.",
       );
     }
-    // Chrome's frames include Excalidraw's toolbar; the native editor's need one drawn above.
-    if (options.native) terminal.toolbarRows = 1;
     opening = (options.native ? NativeEditor : ChromeEditor).open({
       scene,
-      viewport: viewportFor(capabilities, terminal.rows - terminal.toolbarRows, options.scale),
+      viewport: viewportFor(capabilities, terminal.rows, options.scale),
       webDir: options.webDir,
       browser: options.browser,
       transparent: true,
       theme: (capabilities.backgroundLuminance ?? 0) < 0.5 ? "dark" : "light",
     });
     const editor = await Promise.race([opening, aborted]);
+    editor.onClipboard?.((text) => terminal.copy(text));
     editor.onDisconnect(() =>
       abort(new Error("Chrome closed unexpectedly. Unsaved changes are lost.")),
     );
@@ -94,12 +92,9 @@ async function session(
   let savedVersion = existsSync(file) ? await editor.version() : -1;
   let confirmQuit = false;
   let notice = "";
-  // A press on the toolbar picked a tool, so its release is not the editor's either.
-  let pressedTool = false;
   const show = async () => {
     const dirty = (await editor.version()) !== savedVersion;
     terminal.status(`${name}${dirty ? " (modified)" : ""}  ${notice || HELP}`);
-    if (editor.tools) terminal.toolbar(await editor.tools.active());
   };
 
   await editor.onFrame((frame) => {
@@ -110,21 +105,7 @@ async function session(
   await new Promise<void>((resolve, reject) => {
     // Apply events one at a time so a slow one never reorders the next.
     let queue = Promise.resolve();
-    const handle = async (input: InputEvent) => {
-      let event = input;
-      if (editor.tools && capabilities.cell) {
-        if (pressedTool && event.kind === "mouse" && event.action === "up") {
-          pressedTool = false;
-          return;
-        }
-        const routed = routeEvent(event, capabilities.cell);
-        if (!("event" in routed)) {
-          pressedTool = true;
-          if (routed.tool) await editor.tools.select(routed.tool);
-          return show();
-        }
-        event = routed.event;
-      }
+    const handle = async (event: InputEvent) => {
       if (isShortcut(event, "s")) {
         // A failed save keeps the editor open with the changes, so the user can retry.
         try {
@@ -170,9 +151,7 @@ async function session(
       queue = queue
         .then(async () => {
           capabilities = await terminal.query();
-          await editor.resize(
-            viewportFor(capabilities, terminal.rows - terminal.toolbarRows, scale),
-          );
+          await editor.resize(viewportFor(capabilities, terminal.rows, scale));
           await show();
         })
         .catch(reject);

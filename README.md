@@ -42,9 +42,10 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 `excalidraw-tui --native drawing.excalidraw` runs the same Excalidraw editor inside excalidraw-tui's own Node process, so it needs no Chrome, starts faster, and shows every frame at the screen's full resolution. It is new and does less than the Chrome editor:
 
 - Works: drawing rectangles, diamonds, ellipses, arrows, lines, and freehand strokes; typing text, including labels in shapes after a double-click, Chinese and other text from an input method, and pastes; selecting, moving, resizing, and deleting; panning with the wheel, Space and drag, or the hand tool; zooming with Ctrl and the wheel; undo and redo; saving with Ctrl+S. Text already in a drawing is shown.
-- Not yet: the style panel, the context menu, the library, and inserting images.
+- Excalidraw's controls are drawn in the terminal as on excalidraw.com: the toolbar with each tool's letter shortcut (`V` select, `R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `E` eraser, `H` hand, and the tool lock), the properties panel for the selected shapes or the active tool, the zoom and undo buttons, and the context menu on a right-click. Copy in the context menu also puts the shapes on the system clipboard, so they paste into excalidraw.com.
+- Left out: the main menu, the library, inserting images, and the "More tools" menu.
 
-Excalidraw's own toolbar is not drawn, so the first row lists the tools with their letter shortcuts (`V` select, `R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `E` eraser, `H` hand) and highlights the active one. Press a letter or click a tool name. `--native` draws with the `@napi-rs/canvas` package, which npm installs with a prebuilt binary for your platform.
+`--native` draws with the `@napi-rs/canvas` package, which npm installs with a prebuilt binary for your platform.
 
 ## How it works
 

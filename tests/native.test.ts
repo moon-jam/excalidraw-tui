@@ -9,7 +9,6 @@ import type { Frame } from "../src/editor.ts";
 import { decodeMods, InputParser } from "../src/input.ts";
 import { domCode, domKey, keyMods, NativeEditor, wrappedIndex } from "../src/native.ts";
 import { readScene, type Scene, writeScene } from "../src/scene.ts";
-import { routeEvent } from "../src/toolbar.ts";
 
 // Drives Excalidraw in jsdom with the bytes kitty would send, as tests/editor.test.ts does
 // for Chrome. Needs `npm run build` first; scripts/check.sh does that.
@@ -29,9 +28,9 @@ async function send(bytes: string) {
   for (const event of new InputParser().feed(bytes)) await editor.input(event);
 }
 
-type Element = { type: string; x: number; y: number; width: number; height: number };
-const elements = async (): Promise<Element[]> =>
-  (JSON.parse(await editor.serialize()).elements as (Element & { isDeleted: boolean })[]).filter(
+type Shape = { type: string; x: number; y: number; width: number; height: number };
+const elements = async (): Promise<Shape[]> =>
+  (JSON.parse(await editor.serialize()).elements as (Shape & { isDeleted: boolean })[]).filter(
     (e) => !e.isDeleted,
   );
 
@@ -65,15 +64,15 @@ describe("native editor", () => {
 
   it("pans with the wheel and zooms with Ctrl and the wheel", async () => {
     const draw = async () => {
-      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;101;501M\x1b[<32;151;551M\x1b[<32;201;601M");
-      await send("\x1b[<0;201;601m");
+      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;351;501M\x1b[<32;401;551M\x1b[<32;451;601M");
+      await send("\x1b[<0;451;601m");
       return (await elements()).at(-1);
     };
     const first = await draw();
-    await send("\x1b[<65;101;501M\x1b[<65;101;501M");
+    await send("\x1b[<65;351;501M\x1b[<65;351;501M");
     const panned = await draw();
     expect((panned?.y ?? 0) - (first?.y ?? 0)).toBe(120);
-    await send("\x1b[<80;101;501M\x1b[<80;101;501M");
+    await send("\x1b[<80;351;501M\x1b[<80;351;501M");
     const zoomed = await draw();
     expect(zoomed?.width).toBeLessThan(100);
   });
@@ -82,18 +81,6 @@ describe("native editor", () => {
     const count = (await elements()).length;
     await send("\x1b[3~\x1b[3;1:3~");
     expect(await elements()).toHaveLength(count - 1);
-  });
-
-  it("picks a tool from a click on the toolbar row", async () => {
-    // A press on the first row at column 16, inside " R rectangle ", with 10x20 cells.
-    const cell = { width: 10, height: 20 };
-    for (const event of new InputParser().feed("\x1b[<0;151;11M\x1b[<0;151;11m")) {
-      const routed = routeEvent(event, cell);
-      if ("tool" in routed && routed.tool) await editor.tools.select(routed.tool);
-    }
-    expect(await editor.tools.active()).toBe("rectangle");
-    await send("\x1b[27u\x1b[27;1:3u\x1b[118u\x1b[118;1:3u");
-    expect(await editor.tools.active()).toBe("selection");
   });
 
   it("types capital letters and symbols with Shift held", async () => {
@@ -138,14 +125,15 @@ describe("native editor", () => {
 describe("native shapes and gestures", () => {
   let view: NativeEditor;
   beforeAll(async () => {
-    view = await open(null);
+    // Wide enough that the shapes stay clear of the properties panel on the left.
+    view = await open(null, { width: 1200, height: 700, scale: 1 });
   });
   afterAll(() => view?.close());
   const drive = async (bytes: string) => {
     for (const event of new InputParser().feed(bytes)) await view.input(event);
   };
   const shapes = async () =>
-    (JSON.parse(await view.serialize()).elements as (Element & { isDeleted: boolean })[])
+    (JSON.parse(await view.serialize()).elements as (Shape & { isDeleted: boolean })[])
       .filter((e) => !e.isDeleted)
       .map((e) => `${e.type} ${Math.round(e.x)},${Math.round(e.y)} ${e.width}x${e.height}`);
   const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
@@ -157,35 +145,35 @@ describe("native shapes and gestures", () => {
   it("draws diamonds, ellipses, arrows, and lines", async () => {
     // d, o, a, l
     for (const [index, code] of [100, 111, 97, 108].entries()) {
-      await drive(key(code) + drag(100 + 150 * index, 100, 180 + 150 * index, 180) + esc);
+      await drive(key(code) + drag(300 + 150 * index, 100, 380 + 150 * index, 180) + esc);
     }
     expect(await shapes()).toEqual([
-      "diamond 100,100 80x80",
-      "ellipse 250,100 80x80",
-      "arrow 400,100 80x80",
-      "line 550,100 80x80",
+      "diamond 300,100 80x80",
+      "ellipse 450,100 80x80",
+      "arrow 600,100 80x80",
+      "line 750,100 80x80",
     ]);
   });
 
   it("resizes a shape from its corner handle", async () => {
-    await drive(esc + key(114) + drag(100, 300, 300, 400));
-    await drive(drag(304, 404, 344, 444));
-    expect((await shapes()).at(-1)).toBe("rectangle 100,300 240x140");
+    await drive(esc + key(114) + drag(300, 300, 500, 400));
+    await drive(drag(504, 404, 544, 444));
+    expect((await shapes()).at(-1)).toBe("rectangle 300,300 240x140");
   });
 
   it("pans with Space held and with the hand tool", async () => {
-    await drive(`${esc}\x1b[32u${drag(600, 500, 650, 560)}\x1b[32;1:3u`);
-    await drive(key(114) + drag(100, 300, 300, 400));
-    expect((await shapes()).at(-1)).toBe("rectangle 50,240 200x100");
-    await drive(esc + key(104) + drag(600, 500, 620, 530) + key(118));
-    await drive(key(114) + drag(100, 300, 300, 400));
-    expect((await shapes()).at(-1)).toBe("rectangle 30,210 200x100");
+    await drive(`${esc}\x1b[32u${drag(800, 500, 850, 560)}\x1b[32;1:3u`);
+    await drive(key(114) + drag(300, 300, 500, 400));
+    expect((await shapes()).at(-1)).toBe("rectangle 250,240 200x100");
+    await drive(esc + key(104) + drag(800, 500, 820, 530) + key(118));
+    await drive(key(114) + drag(300, 300, 500, 400));
+    expect((await shapes()).at(-1)).toBe("rectangle 230,210 200x100");
   });
 
   it("erases the shapes the eraser crosses", async () => {
-    // The view moved by 70, 90, so the diamond and ellipse now sit on screen row 210..290.
-    const moves = Array.from({ length: 40 }, (_, i) => `\x1b[<32;${1 + i * 10};231M`).join("");
-    await drive(`${esc}${key(101)}\x1b[<0;1;231M${moves}\x1b[<0;401;231m`);
+    // The view moved by 70, 90, so the diamond and ellipse now sit on screen row 190..270.
+    const moves = Array.from({ length: 40 }, (_, i) => `\x1b[<32;${251 + i * 10};231M`).join("");
+    await drive(`${esc}${key(101)}\x1b[<0;251;231M${moves}\x1b[<0;651;231m`);
     expect((await shapes()).filter((s) => /^(diamond|ellipse)/.test(s))).toEqual([]);
     expect(await shapes()).toHaveLength(5);
   });
@@ -215,10 +203,10 @@ describe("native frames", () => {
       const send = async (bytes: string) => {
         for (const event of new InputParser().feed(bytes)) await view.input(event);
       };
-      // Hovering draws nothing, and a click on empty paper redraws the same picture.
-      await send("\x1b[<35;11;11M\x1b[<0;501;301M\x1b[<0;501;301m");
+      // Hovering empty paper draws nothing. A key Excalidraw ignores draws nothing either.
+      await send("\x1b[<35;11;11M\x1b[<35;601;401M\x1b[121u\x1b[121;1:3u");
       expect(count).toBe(sent);
-      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;301;101M\x1b[<32;351;151M");
+      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;301;151M\x1b[<32;351;201M");
       expect(count).toBeGreaterThan(sent);
     } finally {
       await view.close();
@@ -310,22 +298,22 @@ const latestFrame = async (view: NativeEditor) => {
 
 describe("freehand drawing", () => {
   it("shows the stroke while drawing and saves it", async () => {
-    const view = await open(null, { width: 400, height: 300, scale: 1 });
+    const view = await open(null, { width: 800, height: 300, scale: 1 });
     try {
       const frame = await latestFrame(view);
       const drive = async (bytes: string) => {
         for (const event of new InputParser().feed(bytes)) await view.input(event);
       };
-      expect(ink(frame(), 100, 100, 300, 200)).toBe(0);
-      // p, then a press and moves along a diagonal from 100,100 to 300,200.
+      expect(ink(frame(), 400, 100, 600, 200)).toBe(0);
+      // p, then a press and moves along a diagonal from 400,100 to 600,200.
       const moves = Array.from({ length: 20 }, (_, i) => {
         const step = i + 1;
-        return `\x1b[<32;${101 + step * 10};${101 + step * 5}M`;
+        return `\x1b[<32;${401 + step * 10};${101 + step * 5}M`;
       }).join("");
-      await drive(`\x1b[112u\x1b[112;1:3u\x1b[<0;101;101M${moves}`);
+      await drive(`\x1b[112u\x1b[112;1:3u\x1b[<0;401;101M${moves}`);
       // The stroke is on screen before the button comes up.
-      expect(ink(frame(), 190, 140, 210, 160)).toBeGreaterThan(20);
-      await drive("\x1b[<0;301;201m");
+      expect(ink(frame(), 490, 140, 510, 160)).toBeGreaterThan(20);
+      await drive("\x1b[<0;601;201m");
       const saved = JSON.parse(await view.serialize()).elements as {
         type: string;
         points: number[][];
@@ -338,11 +326,229 @@ describe("freehand drawing", () => {
   });
 });
 
+// Excalidraw's own controls, drawn into the frame. Each test finds a control by Excalidraw's
+// HTML (a data-testid or title), asks where the frame shows it, and clicks there with the
+// bytes kitty sends, so the click goes through the same hit-testing as a user's.
+describe("Excalidraw's controls", () => {
+  let view: NativeEditor;
+  let frame: () => Frame;
+  let copied: string[];
+  beforeAll(async () => {
+    view = await open(readScene("tests/fixtures/one-box.excalidraw"), {
+      width: 1200,
+      height: 1000,
+      scale: 1,
+    });
+    frame = await latestFrame(view);
+    copied = [];
+    view.onClipboard((text) => copied.push(text));
+  });
+  afterAll(() => view?.close());
+  const internals = () =>
+    view as unknown as {
+      window: DOMWindow;
+      overlay: {
+        boxOf(
+          element: Element,
+        ): { x: number; y: number; width: number; height: number } | undefined;
+      };
+    };
+  const drive = async (bytes: string) => {
+    for (const event of new InputParser().feed(bytes)) await view.input(event);
+  };
+  const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
+  const at = (x: number, y: number, button = 0) =>
+    `\x1b[<${button};${x + 1};${y + 1}M\x1b[<${button};${x + 1};${y + 1}m`;
+  const where = (selector: string) => {
+    const element = internals().window.document.querySelector(selector);
+    if (!element) throw new Error(`Excalidraw has no ${selector}`);
+    const { overlay } = internals();
+    const label = element.closest("label");
+    const box = overlay.boxOf(element) ?? (label ? overlay.boxOf(label) : undefined);
+    if (!box) throw new Error(`${selector} is not drawn`);
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  };
+  const click = async (selector: string) => {
+    const { x, y } = where(selector);
+    await drive(at(x, y));
+  };
+  type Saved = Shape & {
+    id: string;
+    strokeColor: string;
+    backgroundColor: string;
+    fillStyle: string;
+    strokeWidth: number;
+    strokeStyle: string;
+    roughness: number;
+    roundness: unknown;
+    opacity: number;
+    groupIds: string[];
+    endArrowhead: string | null;
+    fontFamily: number;
+    fontSize: number;
+    textAlign: string;
+  };
+  const saved = async () =>
+    (JSON.parse(await view.serialize()).elements as (Saved & { isDeleted: boolean })[]).filter(
+      (e) => !e.isDeleted,
+    );
+  const esc = key(27);
+  // The box from the fixture, centered in the 1200x1000 view: 520..680 x 460..540.
+  const selectBox = () => drive(`${esc}${at(600, 500)}`);
+
+  it("draws the toolbar, and picks a tool from a click on it", async () => {
+    // The toolbar is a white island centered at the top.
+    expect(pixel(frame(), 600, 18)).toEqual([255, 255, 255, 255]);
+    await click('[data-testid="toolbar-ellipse"]');
+    await drive("\x1b[<0;901;201M\x1b[<32;951;251M\x1b[<32;1001;301M\x1b[<0;1001;301m");
+    expect((await saved()).at(-1)?.type).toBe("ellipse");
+    // The active tool's button gets Excalidraw's selected color.
+    await click('[data-testid="toolbar-diamond"]');
+    const diamond = where('[data-testid="toolbar-diamond"]');
+    expect(pixel(frame(), diamond.x - 14, diamond.y - 14)).toEqual([224, 223, 255, 255]);
+    await drive(esc + esc);
+  });
+
+  it("keeps the tool after drawing when the lock is on", async () => {
+    await click('[data-testid="toolbar-lock"]');
+    await drive(key(114));
+    const count = (await saved()).length;
+    for (const x of [900, 1000]) {
+      await drive(`\x1b[<0;${x + 1};601M\x1b[<32;${x + 31};631M\x1b[<32;${x + 61};661M`);
+      await drive(`\x1b[<0;${x + 61};661m`);
+    }
+    expect((await saved()).slice(count).map((e) => e.type)).toEqual(["rectangle", "rectangle"]);
+    await click('[data-testid="toolbar-lock"]');
+    await drive(esc + esc);
+  });
+
+  it("changes the selected shape's style from the properties panel", async () => {
+    await selectBox();
+    await click('[data-testid="color-top-pick-#e03131"]');
+    await click('[data-testid="color-top-pick-#ffec99"]');
+    await click('[data-testid="fill-hachure"]');
+    await click('[data-testid="strokeWidth-extraBold"]');
+    await click('[title="Dashed"]');
+    await click('[title="Architect"]');
+    await click('[title="Sharp"]');
+    expect((await saved())[0]).toMatchObject({
+      strokeColor: "#e03131",
+      backgroundColor: "#ffec99",
+      fillStyle: "hachure",
+      strokeWidth: 4,
+      strokeStyle: "dashed",
+      roughness: 0,
+      roundness: null,
+    });
+  });
+
+  it("sets opacity from a click on the slider", async () => {
+    await selectBox();
+    const slider = where('[data-testid="opacity"]');
+    // The middle of the track is 50%.
+    await drive(at(slider.x + 2, slider.y));
+    expect((await saved())[0]?.opacity).toBe(50);
+  });
+
+  it("undoes and redoes a change with the buttons at the bottom", async () => {
+    await selectBox();
+    await click('[data-testid="color-top-pick-#2f9e44"]');
+    expect((await saved())[0]?.strokeColor).toBe("#2f9e44");
+    await click('[data-testid="button-undo"]');
+    expect((await saved())[0]?.strokeColor).toBe("#e03131");
+    await click('[data-testid="button-redo"]');
+    expect((await saved())[0]?.strokeColor).toBe("#2f9e44");
+  });
+
+  it("reorders, duplicates, and deletes from the panel", async () => {
+    await selectBox();
+    await click('[title^="Bring to front"]');
+    expect((await saved()).at(-1)?.id).toBe("box");
+    await click('[title^="Send to back"]');
+    expect((await saved())[0]?.id).toBe("box");
+    const count = (await saved()).length;
+    await click('[aria-label="Duplicate"]');
+    expect(await saved()).toHaveLength(count + 1);
+    await click('[aria-label="Delete"]');
+    expect(await saved()).toHaveLength(count);
+  });
+
+  it("zooms with the buttons at the bottom left", async () => {
+    const level = () =>
+      internals().window.document.querySelector(".reset-zoom-button")?.textContent;
+    await click(".zoom-in-button");
+    expect(level()).toBe("110%");
+    await click(".zoom-out-button");
+    await click(".zoom-out-button");
+    expect(level()).toBe("90%");
+    await click(".reset-zoom-button");
+    expect(level()).toBe("100%");
+  });
+
+  it("opens the context menu on a right-click and runs its items", async () => {
+    await selectBox();
+    const count = (await saved()).length;
+    const menu = (testId: string) => `.context-menu [data-testid="${testId}"] button`;
+    await drive(at(600, 500, 2));
+    await click(menu("duplicateSelection"));
+    expect(await saved()).toHaveLength(count + 1);
+    await drive(at(600, 500, 2));
+    await click(menu("copy"));
+    expect(JSON.parse(copied.at(-1) ?? "{}").type).toBe("excalidraw/clipboard");
+    await drive(at(900, 800, 2));
+    await click(menu("paste"));
+    expect(await saved()).toHaveLength(count + 2);
+    await drive(at(900, 800, 2));
+    await click(menu("selectAll"));
+    await drive(at(600, 500, 2));
+    await click(menu("group"));
+    expect(new Set((await saved()).map((e) => e.groupIds.length))).toEqual(new Set([1]));
+    await drive(at(600, 500, 2));
+    await click(menu("ungroup"));
+    expect(new Set((await saved()).map((e) => e.groupIds.length))).toEqual(new Set([0]));
+    await drive(at(600, 500, 2));
+    await click(menu("deleteSelectedElements"));
+    expect(await saved()).toHaveLength(0);
+  });
+});
+
+describe("the properties panel in a short view", () => {
+  it("scrolls with the wheel to the controls below its edge", async () => {
+    const view = await open(readScene("tests/fixtures/one-box.excalidraw"), {
+      width: 1000,
+      height: 600,
+      scale: 1,
+    });
+    try {
+      await latestFrame(view);
+      const { window, overlay } = view as unknown as {
+        window: DOMWindow;
+        overlay: { elementAt(x: number, y: number): Element | undefined };
+      };
+      const drive = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await view.input(event);
+      };
+      await drive("\x1b[<0;501;301M\x1b[<0;501;301m");
+      // The panel ends at 600 - 166 + 76 = 510, so the Actions row is out of view.
+      const remove = window.document.querySelector('[aria-label="Delete"]');
+      const shown = () =>
+        Array.from({ length: 30 }, (_, row) => overlay.elementAt(84, 76 + row * 15)).includes(
+          remove ?? undefined,
+        );
+      expect(shown()).toBe(false);
+      for (let turn = 0; turn < 10; turn++) await drive("\x1b[<65;101;301M");
+      expect(shown()).toBe(true);
+    } finally {
+      await view.close();
+    }
+  });
+});
+
 describe("text editing", () => {
   let view: NativeEditor;
   let frame: () => Frame;
   beforeAll(async () => {
-    view = await open(null, { width: 600, height: 400, scale: 1 });
+    view = await open(null, { width: 900, height: 400, scale: 1 });
     frame = await latestFrame(view);
   });
   afterAll(() => view?.close());
@@ -365,22 +571,22 @@ describe("text editing", () => {
   const esc = key(27);
 
   it("types with the text tool, IME text included, and shows the text while editing", async () => {
-    expect(ink(frame(), 100, 90, 200, 130)).toBe(0);
+    expect(ink(frame(), 400, 90, 500, 130)).toBe(0);
     // t, a click, Shift+h, i, Space, then 中文 committed by an input method.
     await drive(
-      `${key(116)}${click(100, 100)}\x1b[57441;2u\x1b[104;2;72u\x1b[104;2:3u\x1b[57441;1:3u`,
+      `${key(116)}${click(400, 100)}\x1b[57441;2u\x1b[104;2;72u\x1b[104;2:3u\x1b[57441;1:3u`,
     );
     await drive(`${typed("i ")}中文`);
     // Both the Latin letters and the Chinese characters are on screen before editing ends.
-    expect(ink(frame(), 100, 95, 125, 130)).toBeGreaterThan(30);
-    expect(ink(frame(), 135, 95, 170, 130)).toBeGreaterThan(30);
+    expect(ink(frame(), 400, 95, 425, 130)).toBeGreaterThan(30);
+    expect(ink(frame(), 435, 95, 470, 130)).toBeGreaterThan(30);
     await drive(esc);
     expect((await texts()).map((t) => t.text)).toEqual(["Hi 中文"]);
   });
 
   it("edits with Backspace, the arrows, Shift to select, End, and Enter", async () => {
     const commandEnter = `\x1b[13;${process.platform === "darwin" ? 9 : 5}u`;
-    await drive(`${key(116)}${click(100, 200)}${typed("abcd")}${key(127)}`);
+    await drive(`${key(116)}${click(400, 200)}${typed("abcd")}${key(127)}`);
     // Left twice, then Shift+Right selects "b", and X replaces it.
     await drive("\x1b[D\x1b[D\x1b[1;2C");
     await drive(`${typed("X")}\x1b[F${key(13)}${typed("2")}${commandEnter}`);
@@ -389,18 +595,18 @@ describe("text editing", () => {
 
   it("types a label into a shape after a double-click", async () => {
     await drive(
-      `${esc}${key(114)}\x1b[<0;301;101M\x1b[<32;401;151M\x1b[<32;501;201M\x1b[<0;501;201m`,
+      `${esc}${key(114)}\x1b[<0;601;101M\x1b[<32;701;151M\x1b[<32;801;201M\x1b[<0;801;201m`,
     );
-    await drive(`${esc}${click(400, 150)}${click(400, 150)}${typed("ok")}${esc}`);
+    await drive(`${esc}${click(700, 150)}${click(700, 150)}${typed("ok")}${esc}`);
     const shapes = JSON.parse(await view.serialize()).elements as { type: string; id: string }[];
     const box = shapes.find((e) => e.type === "rectangle");
     expect((await texts()).find((t) => t.text === "ok")?.containerId).toBe(box?.id);
   });
 
   it("pastes into the text being edited, and pastes a new text element otherwise", async () => {
-    await drive(`${key(116)}${click(100, 300)}\x1b[200~pasted\x1b[201~${esc}`);
+    await drive(`${key(116)}${click(400, 300)}\x1b[200~pasted\x1b[201~${esc}`);
     expect((await texts()).map((t) => t.text)).toContain("pasted");
-    await drive(`${esc}\x1b[<35;401;331M\x1b[200~free text\x1b[201~`);
+    await drive(`${esc}\x1b[<35;701;331M\x1b[200~free text\x1b[201~`);
     expect((await texts()).map((t) => t.text)).toContain("free text");
   });
 });

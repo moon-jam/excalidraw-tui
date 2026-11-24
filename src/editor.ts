@@ -32,16 +32,13 @@ export interface Editor {
   // Excalidraw's scene version, which changes with every edit.
   version(): Promise<number>;
   onDisconnect(listener: () => void): void;
+  // The listener gets the text each time Excalidraw copies, for the system clipboard.
+  onClipboard?(listener: (text: string) => void): void;
   close(): Promise<void>;
-  // Set when frames do not show Excalidraw's toolbar, so the terminal draws its own.
-  tools?: Tools;
   // Set when a drag only needs its latest position: each move costs the editor a frame, and
   // Excalidraw handles one drag move per animation frame anyway; see takeNext().
   latestDrag?: boolean;
 }
-
-// Excalidraw's active tool, by its type name: "selection", "rectangle", ...
-export type Tools = { active(): Promise<string>; select(type: string): Promise<void> };
 
 const MODIFIERS: [keyof Mods, string][] = [
   ["shift", "Shift"],

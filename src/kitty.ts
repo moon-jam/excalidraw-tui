@@ -69,6 +69,11 @@ export const LEAVE = [
   `${ESC}[?1049l`,
 ].join("");
 
+// OSC 52: set the system clipboard to text.
+export function copyToClipboard(text: string): string {
+  return `${ESC}]52;c;${Buffer.from(text).toString("base64")}${ESC}\\`;
+}
+
 export function moveTo(row: number, column: number): string {
   return `${ESC}[${row};${column}H`;
 }

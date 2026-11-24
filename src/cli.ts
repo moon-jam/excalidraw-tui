@@ -14,8 +14,9 @@ Edits the drawing in the kitty terminal with the real Excalidraw editor, which r
 headless Chrome on 127.0.0.1. Ctrl+S saves, Ctrl+Q quits. The file is created on the first
 save if it does not exist.
 
---native runs Excalidraw in this process instead of Chrome. It draws and edits shapes,
-freehand strokes, and text; the style panel and the context menu are not there yet.`;
+--native runs Excalidraw in this process instead of Chrome, with Excalidraw's toolbar,
+properties panel, zoom and undo buttons, and context menu drawn in the terminal. The main
+menu, the library, and inserting images are left out.`;
 
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "web");
 
