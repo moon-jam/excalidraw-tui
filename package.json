@@ -17,7 +17,8 @@
     "build": "node scripts/build.ts",
     "check": "scripts/check.sh",
     "diagrams": "node scripts/export-diagrams.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "node scripts/build.ts"
   },
   "dependencies": {
     "playwright-core": "1.65.0"

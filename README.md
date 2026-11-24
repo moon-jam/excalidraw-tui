@@ -12,13 +12,16 @@ Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) te
 - Node.js 24 or later
 - Google Chrome, or any Chromium-based browser passed with `--browser`
 
-## Usage
+## Install
 
 ```bash
-npm ci
-npm run build
-node dist/cli.js drawing.excalidraw
+npm install -g github:moon-jam/excalidraw-tui
+excalidraw-tui drawing.excalidraw
 ```
+
+npm builds the CLI while it installs. To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
+
+## Usage
 
 The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) saves, Ctrl+Q quits; with unsaved changes, press Ctrl+Q twice. Every other key and mouse action goes to Excalidraw, so its own shortcuts work: `r` rectangle, `t` text, `a` arrow, `l` line, double-click a shape to type in it.
 
@@ -30,7 +33,7 @@ The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) sa
 Export a drawing to PNG without opening the editor:
 
 ```bash
-node dist/cli.js export drawing.excalidraw --out drawing.png --scale 2
+excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 ```
 
 ## How it works

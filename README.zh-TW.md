@@ -12,13 +12,16 @@
 - Node.js 24 以上
 - Google Chrome，或用 `--browser` 指定任何 Chromium 系的瀏覽器
 
-## 使用方式
+## 安裝
 
 ```bash
-npm ci
-npm run build
-node dist/cli.js drawing.excalidraw
+npm install -g github:moon-jam/excalidraw-tui
+excalidraw-tui drawing.excalidraw
 ```
+
+npm 安裝時會順便 build 好 CLI。要開發 excalidraw-tui 本身的話，先 clone repo 再執行 `npm ci`，它會照 `package-lock.json` 安裝完全相同的版本並 build，之後用 `node dist/cli.js drawing.excalidraw` 執行。
+
+## 使用方式
 
 檔案不存在時，第一次存檔會建立它。Ctrl+S（或 Cmd+S）存檔，Ctrl+Q 離開；有未存的改動時要按兩次 Ctrl+Q。其他按鍵和滑鼠操作都會送給 Excalidraw，所以它原本的快捷鍵都能用：`r` 矩形、`t` 文字、`a` 箭頭、`l` 線段，雙擊方塊可以在裡面打字。
 
@@ -30,7 +33,7 @@ node dist/cli.js drawing.excalidraw
 不開編輯器，直接把圖匯出成 PNG：
 
 ```bash
-node dist/cli.js export drawing.excalidraw --out drawing.png --scale 2
+excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 ```
 
 ## 運作方式
