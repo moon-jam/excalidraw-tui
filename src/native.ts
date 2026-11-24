@@ -34,7 +34,9 @@ export class NativeEditor implements Editor {
   private scheduler: Scheduler;
   private size: Viewport;
   // Not watched for paint, since compositing is not a change.
-  private composite: CanvasRenderingContext2D;
+  // Excalidraw's canvases are drawn onto the first, and in the dark theme the second gets the
+  // first through Excalidraw's dark filter.
+  private composite: [CanvasRenderingContext2D, CanvasRenderingContext2D];
   private dark: boolean;
   private frameListener?: (frame: Frame) => void;
   private lastPixels?: Buffer;
@@ -196,21 +198,27 @@ export class NativeEditor implements Editor {
     const layers = [...this.window.document.querySelectorAll("canvas.excalidraw__canvas")];
     const { width = 0, height = 0 } = (layers[0] as HTMLCanvasElement | undefined) ?? {};
     if (!width || !height) return;
-    const context = this.composite;
-    if (context.canvas.width !== width || context.canvas.height !== height) {
-      Object.assign(context.canvas, { width, height });
-      // Excalidraw's dark theme is this CSS filter on its canvases, which jsdom does not
-      // apply. A resize resets it.
-      if (this.dark) context.filter = "invert(93%) hue-rotate(180deg)";
+    const [scene, darkened] = this.composite;
+    for (const context of [scene, darkened]) {
+      if (context.canvas.width !== width || context.canvas.height !== height) {
+        Object.assign(context.canvas, { width, height });
+      }
     }
-    context.clearRect(0, 0, width, height);
-    for (const layer of layers) context.drawImage(layer as HTMLCanvasElement, 0, 0);
-    this.drawCaret(context);
-    context.save();
-    context.filter = "none";
-    this.overlay.draw(context as unknown as Parameters<Overlay["draw"]>[0], this.size.scale);
-    context.restore();
-    const { data } = context.getImageData(0, 0, width, height);
+    scene.clearRect(0, 0, width, height);
+    for (const layer of layers) scene.drawImage(layer as HTMLCanvasElement, 0, 0);
+    this.drawCaret(scene);
+    let picture = scene;
+    if (this.dark) {
+      // Excalidraw's dark theme is a CSS filter on its canvases, which jsdom does not apply.
+      // Skia's ctx.filter took about 35 ms for a frame, so darken() applies the same color
+      // matrix to the drawing's pixels, before the controls go on top.
+      const drawing = scene.getImageData(0, 0, width, height);
+      darken(Buffer.from(drawing.data.buffer, drawing.data.byteOffset, drawing.data.byteLength));
+      picture = darkened;
+      picture.putImageData(drawing, 0, 0);
+    }
+    this.overlay.draw(picture as unknown as Parameters<Overlay["draw"]>[0], this.size.scale);
+    const { data } = picture.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     if (this.lastPixels?.equals(pixels)) return;
     this.lastPixels = pixels;
@@ -438,8 +446,8 @@ export class NativeEditor implements Editor {
         context.fillRect(x(start), top, 1, lineHeight);
       } else if (start < end && start <= lineEnd && end >= lineStart) {
         // The selection's color sits behind the text, like a browser's: multiply darkens
-        // the paper and keeps the dark text, and in the dark theme screen does the reverse.
-        context.globalCompositeOperation = this.dark ? "screen" : "multiply";
+        // the paper and keeps the dark text. The dark theme's filter comes after.
+        context.globalCompositeOperation = "multiply";
         context.fillStyle = "#b3d7ff";
         const from = x(Math.max(start, lineStart));
         context.fillRect(from, top, x(Math.min(end, lineEnd)) - from, lineHeight);
@@ -448,6 +456,38 @@ export class NativeEditor implements Editor {
     }
     context.restore();
   }
+}
+
+// Excalidraw's dark theme is the CSS filter invert(93%) hue-rotate(180deg) on its canvases.
+// Apply the same color matrix to the pixels, in sRGB as Chrome does. invert(a) maps c to
+// a + (1 - 2a) c, and the hue-rotate rows each sum to 1.
+const HUE_180 = [
+  [-0.574, 1.43, 0.144],
+  [0.426, 0.43, 0.144],
+  [0.426, 1.43, -0.856],
+] as const;
+const ZEROS = Buffer.alloc(4096);
+// Changes the pixels in place and returns them.
+export function darken(rgba: Buffer): Buffer {
+  const pixels = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
+  const [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = HUE_180;
+  for (let start = 0; start < rgba.length; start += ZEROS.length) {
+    const end = Math.min(start + ZEROS.length, rgba.length);
+    // Most of a drawing is transparent, so skip blocks of it with one memcmp.
+    if (ZEROS.compare(rgba, start, end, 0, end - start) === 0) continue;
+    for (let i = start / 4; i < end / 4; i++) {
+      if (words[i] === 0) continue;
+      const at = i * 4;
+      const r = pixels[at] ?? 0;
+      const g = pixels[at + 1] ?? 0;
+      const b = pixels[at + 2] ?? 0;
+      pixels[at] = 237.15 - 0.86 * (rr * r + rg * g + rb * b);
+      pixels[at + 1] = 237.15 - 0.86 * (gr * r + gg * g + gb * b);
+      pixels[at + 2] = 237.15 - 0.86 * (br * r + bg * g + bb * b);
+    }
+  }
+  return rgba;
 }
 
 // What a key does in a browser's textarea, for the keys a text label needs: typing, Enter for
@@ -608,7 +648,7 @@ type Page = {
   window: DOMWindow;
   scheduler: Scheduler;
   size: Viewport;
-  composite: CanvasRenderingContext2D;
+  composite: [CanvasRenderingContext2D, CanvasRenderingContext2D];
   dark: boolean;
   overlay: Overlay;
   clipboard: Clipboard;
@@ -649,8 +689,11 @@ async function openPage(options: EditorOptions): Promise<Page> {
   const scheduler = new Scheduler(window);
   const clipboard: Clipboard = { text: "" };
   stubBrowser(window, size, clipboard);
-  const composite = window.document.createElement("canvas").getContext("2d");
-  if (!composite) throw new Error("@napi-rs/canvas did not create a canvas.");
+  const [scene, darkened] = [0, 1].map(() =>
+    window.document.createElement("canvas").getContext("2d"),
+  );
+  if (!scene || !darkened) throw new Error("@napi-rs/canvas did not create a canvas.");
+  const composite: [CanvasRenderingContext2D, CanvasRenderingContext2D] = [scene, darkened];
   const paintListeners: (() => void)[] = [];
   Object.assign(window, { Path2D: canvas.Path2D });
   watchPaint(window, () => {
