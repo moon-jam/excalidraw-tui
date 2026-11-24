@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/scripts/agent-failure-loop.ts\" ] || node \"$CLAUDE_PROJECT_DIR/scripts/agent-failure-loop.ts\""
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/scripts/agent-failure-loop.ts\" ] || node \"$CLAUDE_PROJECT_DIR/scripts/agent-failure-loop.ts\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/scripts/agent-stop-check.ts\" ] || node \"$CLAUDE_PROJECT_DIR/scripts/agent-stop-check.ts\"",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
