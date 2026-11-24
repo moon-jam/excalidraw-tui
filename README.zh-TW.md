@@ -1,0 +1,50 @@
+# excalidraw-tui
+
+[English](README.md) | 繁體中文
+
+在 [kitty](https://sw.kovidgoyal.net/kitty/) 終端機裡用真正的 Excalidraw 編輯器畫圖，工具和快捷鍵都和 excalidraw.com 一樣。會開啟檔案對話框或下載檔案的選單沒有作用，存檔請用 Ctrl+S，匯出請用 `export` 指令。編輯器跑在 127.0.0.1 上的 headless Chrome 裡，資料不會離開你的電腦。
+
+![終端機、CLI 和編輯器之間的關係](docs/diagrams/architecture.png)
+
+## 需求
+
+- kitty，或其他支援 kitty graphics protocol 和 kitty keyboard protocol 的終端機
+- Node.js 24 以上
+- Google Chrome，或用 `--browser` 指定任何 Chromium 系的瀏覽器
+
+## 使用方式
+
+```bash
+npm ci
+npm run build
+node dist/cli.js drawing.excalidraw
+```
+
+檔案不存在時，第一次存檔會建立它。Ctrl+S（或 Cmd+S）存檔，Ctrl+Q 離開；有未存的改動時要按兩次 Ctrl+Q。其他按鍵和滑鼠操作都會送給 Excalidraw，所以它原本的快捷鍵都能用：`r` 矩形、`t` 文字、`a` 箭頭、`l` 線段，雙擊方塊可以在裡面打字。
+
+| 選項             | 意思                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `--scale N`      | 每個 CSS 像素對應幾個終端機像素。retina 螢幕預設 2，其他預設 1                           |
+| `--browser PATH` | 改用指定的 Chromium 系瀏覽器，不用 Google Chrome。也可以用 `EXCALIDRAW_TUI_BROWSER` 設定 |
+
+不開編輯器，直接把圖匯出成 PNG：
+
+```bash
+node dist/cli.js export drawing.excalidraw --out drawing.png --scale 2
+```
+
+## 運作方式
+
+[docs/architecture.md](docs/architecture.md) 從按下一個鍵開始，一路說明它經過終端機、CLI 和 Chrome，再變成一張畫面回來的過程。
+
+## 參與開發
+
+[CONTRIBUTING.md](CONTRIBUTING.md) 說明分支、commit 訊息、PR 和檢查的規則。開 PR 前先執行 `scripts/check.sh main`，它跑的檢查和 CI 相同。
+
+`README.md` 和 `README.zh-TW.md` 是同一份內容的英文和繁體中文版本。改其中一份時，要在同一個 PR 一起改另一份；只改一份的話，`scripts/check.sh` 會失敗。
+
+Coding agent 會讀 `.claude/skills/` 裡的 skill：`excalidraw-tui-conventions` 是 repo 規則，`excalidraw-tui-contribute` 用來開 PR，`excalidraw-tui-review` 用來做 review。
+
+## 授權
+
+[MIT](LICENSE)
