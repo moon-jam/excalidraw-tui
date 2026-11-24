@@ -1,4 +1,5 @@
 import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
+import type { Rect } from "./frames.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import type { Scene } from "./scene.ts";
 import { serve } from "./server.ts";
@@ -18,9 +19,18 @@ export type EditorOptions = {
 };
 
 // A picture of the editor for the terminal: a PNG, or raw 8-bit RGBA with straight alpha.
+// A raw frame is one of two kitty images: the drawing, and the controls above it. With rect,
+// data holds only that rectangle of the image, to overwrite in the image kitty already has.
 export type Frame =
   | { format: "png"; data: Buffer }
-  | { format: "rgba"; data: Buffer; width: number; height: number };
+  | {
+      format: "rgba";
+      layer: "scene" | "controls";
+      width: number;
+      height: number;
+      rect?: Rect;
+      data: Buffer;
+    };
 
 // What app.ts needs from an editor, whichever engine runs Excalidraw.
 export interface Editor {

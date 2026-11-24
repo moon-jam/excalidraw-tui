@@ -17,10 +17,24 @@ export function placeFile(
   columns: number,
   rows: number,
   rgba?: { width: number; height: number },
+  z = 0,
 ): string {
   const format = rgba ? `f=32,s=${rgba.width},v=${rgba.height}` : "f=100";
   return graphics(
-    `a=T,${format},t=t,i=${id},c=${columns},r=${rows},q=2,C=1`,
+    `a=T,${format},t=t,i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
+    Buffer.from(path).toString("base64"),
+  );
+}
+
+// Overwrite a rectangle of image id's first frame with raw RGBA pixels read from a temporary
+// file. X=1 replaces the pixels instead of blending, so transparent pixels clear what was there.
+export function editFile(
+  id: number,
+  path: string,
+  rect: { x: number; y: number; width: number; height: number },
+): string {
+  return graphics(
+    `a=f,r=1,f=32,X=1,t=t,i=${id},x=${rect.x},y=${rect.y},s=${rect.width},v=${rect.height},q=2`,
     Buffer.from(path).toString("base64"),
   );
 }

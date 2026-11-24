@@ -7,6 +7,7 @@ import {
   copyToClipboard,
   deleteImage,
   ENTER,
+  editFile,
   LEAVE,
   moveTo,
   placeFile,
@@ -29,6 +30,7 @@ export class Terminal {
   private onReport?: () => void;
   private listener?: (event: InputEvent) => void;
   private frame = 0;
+  private written = 0;
   private active = false;
 
   private input: NodeJS.ReadStream;
@@ -96,6 +98,10 @@ export class Terminal {
   // Place the new frame first, then delete the previous one, so the screen never blanks.
   draw(frame: Frame): void {
     if (!this.active) return;
+    if (frame.format === "rgba") {
+      this.drawRaw(frame);
+      return;
+    }
     const previous = this.frame;
     this.frame = previous === 1 ? 2 : 1;
     const path = join(
@@ -104,9 +110,27 @@ export class Terminal {
     );
     writeFileSync(path, frame.data);
     const remove = previous ? deleteImage(previous) : "";
-    const rgba = frame.format === "rgba" ? frame : undefined;
-    const image = placeFile(this.frame, path, this.columns, this.rows - 1, rgba);
+    const image = placeFile(this.frame, path, this.columns, this.rows - 1);
     this.output.write(moveTo(1, 1) + image + remove);
+  }
+
+  // The drawing is image 1 and the controls image 2 above it. A frame with a rect overwrites
+  // that part of the image kitty has. Each write gets its own file, since kitty reads and
+  // deletes it later than the next frame may be written.
+  private drawRaw(frame: Extract<Frame, { format: "rgba" }>): void {
+    const id = frame.layer === "scene" ? 1 : 2;
+    this.written += 1;
+    const path = join(
+      tmpdir(),
+      `tty-graphics-protocol-excalidraw-tui-${process.pid}-${id}-${this.written}.rgba`,
+    );
+    writeFileSync(path, frame.data);
+    if (frame.rect) {
+      this.output.write(editFile(id, path, frame.rect));
+    } else {
+      const z = frame.layer === "scene" ? 0 : 1;
+      this.output.write(moveTo(1, 1) + placeFile(id, path, this.columns, this.rows - 1, frame, z));
+    }
   }
 
   // Put text on the system clipboard with OSC 52, which kitty allows by default.

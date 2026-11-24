@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { viewportFor } from "../src/app.ts";
-import { placeFile } from "../src/kitty.ts";
+import { editFile, placeFile } from "../src/kitty.ts";
 
 describe("graphics protocol", () => {
   it("sends the temporary file path base64 encoded", () => {
     const path = "/tmp/tty-graphics-protocol-x.png";
     expect(placeFile(2, path, 80, 23)).toBe(
-      `\x1b_Ga=T,f=100,t=t,i=2,c=80,r=23,q=2,C=1;${Buffer.from(path).toString("base64")}\x1b\\`,
+      `\x1b_Ga=T,f=100,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(path).toString("base64")}\x1b\\`,
     );
   });
 
   it("gives the pixel size of a raw RGBA frame", () => {
     expect(
       placeFile(1, "/tmp/tty-graphics-protocol-x.rgba", 80, 23, { width: 800, height: 600 }),
-    ).toContain("\x1b_Ga=T,f=32,s=800,v=600,t=t,i=1,c=80,r=23,q=2,C=1;");
+    ).toContain("\x1b_Ga=T,f=32,s=800,v=600,t=t,i=1,c=80,r=23,z=0,q=2,C=1;");
+  });
+
+  it("overwrites a rectangle of an image's first frame without blending", () => {
+    const rect = { x: 10, y: 5, width: 8, height: 6 };
+    expect(editFile(1, "/tmp/tty-graphics-protocol-x.rgba", rect)).toContain(
+      "\x1b_Ga=f,r=1,f=32,X=1,t=t,i=1,x=10,y=5,s=8,v=6,q=2;",
+    );
   });
 });
 

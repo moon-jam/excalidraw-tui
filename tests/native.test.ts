@@ -10,6 +10,7 @@ import type { Frame } from "../src/editor.ts";
 import { decodeMods, InputParser } from "../src/input.ts";
 import { domCode, domKey, keyMods, NativeEditor, wrappedIndex } from "../src/native.ts";
 import { readScene, type Scene, writeScene } from "../src/scene.ts";
+import { Screen } from "./screen.ts";
 
 // Drives Excalidraw in jsdom with the bytes kitty would send, as tests/editor.test.ts does
 // for Chrome. Needs `npm run build` first; scripts/check.sh does that.
@@ -214,6 +215,30 @@ describe("native frames", () => {
     }
   });
 
+  it("carry only the changed part of the drawing while dragging, and no controls", async () => {
+    const view = await open(null, { width: 800, height: 600, scale: 2 });
+    try {
+      const frames: Frame[] = [];
+      await view.onFrame((frame) => frames.push(frame));
+      const send = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await view.input(event);
+      };
+      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;801;601M\x1b[<32;851;641M");
+      frames.length = 0;
+      await send("\x1b[<32;901;681M\x1b[<32;951;721M");
+      const raw = frames.filter((frame) => frame.format === "rgba");
+      expect(raw.length).toBeGreaterThan(0);
+      for (const frame of raw) {
+        expect(frame).toMatchObject({ layer: "scene" });
+        if (frame.format !== "rgba" || !frame.rect) throw new Error("expected a partial frame");
+        expect(frame.rect.width * frame.rect.height).toBeLessThan((1600 * 1200) / 10);
+        expect(frame.data.length).toBe(frame.rect.width * frame.rect.height * 4);
+      }
+    } finally {
+      await view.close();
+    }
+  });
+
   it("follow a resize", async () => {
     const view = await open(null, { width: 400, height: 300, scale: 1 });
     try {
@@ -315,14 +340,11 @@ const ink = (frame: Frame, x0: number, y0: number, x1: number, y1: number) => {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (pixel(frame, x, y)[3]) count++;
   return count;
 };
+// What the screen shows now, partial updates and controls included.
 const latestFrame = async (view: NativeEditor) => {
-  const frames: Frame[] = [];
-  await view.onFrame((frame) => frames.push(frame));
-  return () => {
-    const frame = frames.at(-1);
-    if (!frame) throw new Error("no frame yet");
-    return frame;
-  };
+  const screen = new Screen();
+  await view.onFrame((frame) => screen.apply(frame));
+  return () => screen.frame();
 };
 
 describe("freehand drawing", () => {
@@ -736,13 +758,12 @@ describe("the caret", () => {
       transparent: true,
     });
     try {
-      let last: Buffer = Buffer.alloc(0);
-      let width = 0;
-      await fresh.onFrame((frame) => {
-        if (frame.format !== "rgba") return;
-        last = Buffer.from(frame.data);
-        width = frame.width;
-      });
+      const screen = await latestFrame(fresh);
+      const shot = () => {
+        const frame = screen();
+        if (frame.format !== "rgba") throw new Error("expected a raw frame");
+        return frame;
+      };
       const type = async (bytes: string) => {
         for (const event of new InputParser().feed(bytes)) await fresh.input(event);
         await new Promise((resolve) => setTimeout(resolve, 150));
@@ -752,9 +773,9 @@ describe("the caret", () => {
         "\x1b[27u\x1b[27;1:3u\x1b[<0;901;601M\x1b[<0;901;601m\x1b[<0;901;601M\x1b[<0;901;601m",
       );
       await type([..."test"].map((c) => `\x1b[${c.codePointAt(0)}u`).join(""));
-      const editing = last;
+      const { data: editing, width } = shot();
       await type("\x1b[27u\x1b[27;1:3u");
-      const finished = last;
+      const { data: finished } = shot();
       // Pixels that change when editing ends are the caret; the rest is the label's text.
       const caret: number[] = [];
       const ink: number[] = [];

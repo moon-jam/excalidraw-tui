@@ -218,18 +218,21 @@ export class Overlay {
     return true;
   }
 
-  draw(context: SKRSContext2D, scale: number): void {
+  // The controls at the screen's pixels when they changed since the last call, else undefined.
+  // They are their own kitty image above the drawing, so an unchanged layer is not sent again.
+  render(scale: number): Canvas | undefined {
     const items = this.layout();
     const width = Math.round(this.size.width * scale);
     const height = Math.round(this.size.height * scale);
-    if (!this.layerDrawn || this.layer.width !== width || this.layer.height !== height) {
-      Object.assign(this.layer, { width, height });
-      const layer = this.layer.getContext("2d");
-      layer.clearRect(0, 0, width, height);
-      for (const item of items) this.paint(layer, item, scale);
-      this.layerDrawn = true;
+    if (this.layerDrawn && this.layer.width === width && this.layer.height === height) {
+      return undefined;
     }
-    context.drawImage(this.layer, 0, 0);
+    Object.assign(this.layer, { width, height });
+    const layer = this.layer.getContext("2d");
+    layer.clearRect(0, 0, width, height);
+    for (const item of items) this.paint(layer, item, scale);
+    this.layerDrawn = true;
+    return this.layer;
   }
 
   private paint(context: SKRSContext2D, item: Item, scale: number): void {

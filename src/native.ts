@@ -4,6 +4,7 @@ import { setFlagsFromString } from "node:v8";
 import type { DOMWindow } from "jsdom";
 import type { Editor, EditorOptions, Frame, Viewport } from "./editor.ts";
 import { expandFont, registerFonts } from "./fonts.ts";
+import { changedRect, crop } from "./frames.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import { Overlay } from "./ui.ts";
 
@@ -34,12 +35,12 @@ export class NativeEditor implements Editor {
   private scheduler: Scheduler;
   private size: Viewport;
   // Not watched for paint, since compositing is not a change.
-  // Excalidraw's canvases are drawn onto the first, and in the dark theme the second gets the
-  // first through Excalidraw's dark filter.
-  private composite: [CanvasRenderingContext2D, CanvasRenderingContext2D];
+  private composite: CanvasRenderingContext2D;
   private dark: boolean;
   private frameListener?: (frame: Frame) => void;
-  private lastPixels?: Buffer;
+  // What kitty shows now: the drawing (image 1) and the controls above it (image 2).
+  private lastScene?: { pixels: Buffer; width: number; height: number };
+  private lastControls?: Buffer;
   private dirty = true;
   private flushQueued = false;
   private buttons = 0;
@@ -110,7 +111,8 @@ export class NativeEditor implements Editor {
 
   async onFrame(listener: (frame: Frame) => void): Promise<void> {
     this.frameListener = listener;
-    this.lastPixels = undefined;
+    this.lastScene = undefined;
+    this.lastControls = undefined;
     this.dirty = true;
     this.queueFlush();
     await this.settle();
@@ -191,43 +193,53 @@ export class NativeEditor implements Editor {
     setImmediate(tick);
   }
 
-  // Draw Excalidraw's canvases onto one, bottom first, and send the pixels if they changed.
+  // Draw Excalidraw's canvases onto one, bottom first, and send kitty what changed: only the
+  // changed rectangle of the drawing, and the controls only when they were redrawn. Writing
+  // the whole 2394x1560 drawing took about 10 ms a frame; a drag usually changes a fraction.
   private flush(): void {
     if (!this.dirty || !this.frameListener) return;
     this.dirty = false;
     const layers = [...this.window.document.querySelectorAll("canvas.excalidraw__canvas")];
     const { width = 0, height = 0 } = (layers[0] as HTMLCanvasElement | undefined) ?? {};
     if (!width || !height) return;
-    const [scene, darkened] = this.composite;
-    for (const context of [scene, darkened]) {
-      if (context.canvas.width !== width || context.canvas.height !== height) {
-        Object.assign(context.canvas, { width, height });
-      }
+    const scene = this.composite;
+    if (scene.canvas.width !== width || scene.canvas.height !== height) {
+      Object.assign(scene.canvas, { width, height });
     }
     scene.clearRect(0, 0, width, height);
     for (const layer of layers) scene.drawImage(layer as HTMLCanvasElement, 0, 0);
     this.drawCaret(scene);
-    let picture = scene;
-    if (this.dark) {
-      // Excalidraw's dark theme is a CSS filter on its canvases, which jsdom does not apply.
-      // Skia's ctx.filter took about 35 ms for a frame, so darken() applies the same color
-      // matrix to the drawing's pixels, before the controls go on top.
-      const drawing = scene.getImageData(0, 0, width, height);
-      darken(Buffer.from(drawing.data.buffer, drawing.data.byteOffset, drawing.data.byteLength));
-      picture = darkened;
-      picture.putImageData(drawing, 0, 0);
-    }
-    this.overlay.draw(picture as unknown as Parameters<Overlay["draw"]>[0], this.size.scale);
-    const { data } = picture.getImageData(0, 0, width, height);
+    const { data } = scene.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-    if (this.lastPixels?.equals(pixels)) return;
-    this.lastPixels = pixels;
-    this.frameListener({
-      format: "rgba",
-      data: pixels,
-      width,
-      height,
-    });
+    // Excalidraw's dark theme is a CSS filter on its canvases, which jsdom does not apply.
+    // Skia's ctx.filter took about 35 ms a frame, so darken() applies the same color matrix.
+    if (this.dark) darken(pixels);
+    this.sendScene(pixels, width, height);
+    const controls = this.overlay.render(this.size.scale);
+    if (controls) this.sendControls(controls);
+  }
+
+  private sendScene(pixels: Buffer, width: number, height: number): void {
+    const last = this.lastScene;
+    this.lastScene = { pixels, width, height };
+    if (!last || last.width !== width || last.height !== height) {
+      this.frameListener?.({ format: "rgba", layer: "scene", data: pixels, width, height });
+      return;
+    }
+    const rect = changedRect(last.pixels, pixels, width, height);
+    if (!rect) return;
+    const data = crop(pixels, width, rect);
+    this.frameListener?.({ format: "rgba", layer: "scene", data, width, height, rect });
+  }
+
+  private sendControls(layer: { width: number; height: number; getContext(type: "2d"): unknown }) {
+    const { width, height } = layer;
+    const context = layer.getContext("2d") as CanvasRenderingContext2D;
+    const { data } = context.getImageData(0, 0, width, height);
+    const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    if (this.lastControls?.equals(pixels)) return;
+    this.lastControls = pixels;
+    this.frameListener?.({ format: "rgba", layer: "controls", data: pixels, width, height });
   }
 
   private canvas(): HTMLCanvasElement {
@@ -649,7 +661,7 @@ type Page = {
   window: DOMWindow;
   scheduler: Scheduler;
   size: Viewport;
-  composite: [CanvasRenderingContext2D, CanvasRenderingContext2D];
+  composite: CanvasRenderingContext2D;
   dark: boolean;
   overlay: Overlay;
   clipboard: Clipboard;
@@ -690,11 +702,8 @@ async function openPage(options: EditorOptions): Promise<Page> {
   const scheduler = new Scheduler(window);
   const clipboard: Clipboard = { text: "" };
   stubBrowser(window, size, clipboard);
-  const [scene, darkened] = [0, 1].map(() =>
-    window.document.createElement("canvas").getContext("2d"),
-  );
-  if (!scene || !darkened) throw new Error("@napi-rs/canvas did not create a canvas.");
-  const composite: [CanvasRenderingContext2D, CanvasRenderingContext2D] = [scene, darkened];
+  const composite = window.document.createElement("canvas").getContext("2d");
+  if (!composite) throw new Error("@napi-rs/canvas did not create a canvas.");
   const paintListeners: (() => void)[] = [];
   Object.assign(window, { Path2D: canvas.Path2D });
   watchPaint(window, () => {
