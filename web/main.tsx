@@ -19,7 +19,11 @@ type Bridge = {
   serialize(): string;
   version(): number;
   exportPng(scale: number): Promise<string>;
+  // For the --native editor's toolbar, which the terminal draws.
+  activeTool(): string;
+  setTool(type: string): void;
 };
+type ToolChoice = Parameters<ExcalidrawImperativeAPI["setActiveTool"]>[0];
 
 const TRANSPARENT = "transparent";
 const view: View = window.__view ?? { transparent: false, theme: "light" };
@@ -44,6 +48,8 @@ function bridge(api: ExcalidrawImperativeAPI): Bridge {
         "local",
       ),
     version: () => getSceneVersion(api.getSceneElementsIncludingDeleted()),
+    activeTool: () => api.getAppState().activeTool.type,
+    setTool: (type) => api.setActiveTool({ type } as ToolChoice),
     async exportPng(scale) {
       const blob = await exportToBlob({
         elements: api.getSceneElements(),

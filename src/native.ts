@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { DOMWindow } from "jsdom";
-import type { Editor, EditorOptions, Frame, Viewport } from "./editor.ts";
+import type { Editor, EditorOptions, Frame, Tools, Viewport } from "./editor.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 
 const WHEEL_STEP = 60;
@@ -66,6 +66,14 @@ export class NativeEditor implements Editor {
     await editor.settle();
     return editor;
   }
+
+  tools: Tools = {
+    active: async () => this.window.tui?.activeTool() ?? "selection",
+    select: async (type) => {
+      this.window.tui?.setTool(type);
+      await this.settle();
+    },
+  };
 
   async serialize(): Promise<string> {
     const json = this.window.tui?.serialize();

@@ -33,7 +33,12 @@ export interface Editor {
   version(): Promise<number>;
   onDisconnect(listener: () => void): void;
   close(): Promise<void>;
+  // Set when frames do not show Excalidraw's toolbar, so the terminal draws its own.
+  tools?: Tools;
 }
+
+// Excalidraw's active tool, by its type name: "selection", "rectangle", ...
+export type Tools = { active(): Promise<string>; select(type: string): Promise<void> };
 
 const MODIFIERS: [keyof Mods, string][] = [
   ["shift", "Shift"],

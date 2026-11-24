@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Frame } from "./editor.ts";
 import { type InputEvent, InputParser, type Report } from "./input.ts";
 import { deleteImage, ENTER, LEAVE, moveTo, placeFile, QUERY, statusLine } from "./kitty.ts";
+import { toolbarLine } from "./toolbar.ts";
 
 export type Capabilities = {
   graphics: boolean;
@@ -13,8 +14,11 @@ export type Capabilities = {
   backgroundLuminance?: number;
 };
 
-// The kitty terminal: raw input, the image that shows the editor, and a status line.
+// The kitty terminal: raw input, the image that shows the editor, a status line, and for
+// the native editor a toolbar.
 export class Terminal {
+  // Rows above the image, taken by the toolbar.
+  toolbarRows = 0;
   private parser = new InputParser();
   private reports: Report[] = [];
   private onReport?: () => void;
@@ -96,8 +100,14 @@ export class Terminal {
     writeFileSync(path, frame.data);
     const remove = previous ? deleteImage(previous) : "";
     const rgba = frame.format === "rgba" ? frame : undefined;
-    const image = placeFile(this.frame, path, this.columns, this.rows - 1, rgba);
-    this.output.write(moveTo(1, 1) + image + remove);
+    const rows = this.rows - 1 - this.toolbarRows;
+    const image = placeFile(this.frame, path, this.columns, rows, rgba);
+    this.output.write(moveTo(this.toolbarRows + 1, 1) + image + remove);
+  }
+
+  toolbar(activeTool: string): void {
+    if (!this.active) return;
+    this.output.write(toolbarLine(activeTool, this.columns));
   }
 
   status(text: string): void {

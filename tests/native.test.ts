@@ -9,6 +9,7 @@ import type { Frame } from "../src/editor.ts";
 import { decodeMods, InputParser } from "../src/input.ts";
 import { darken, domCode, domKey, keyMods, NativeEditor } from "../src/native.ts";
 import { readScene, type Scene, writeScene } from "../src/scene.ts";
+import { routeEvent } from "../src/toolbar.ts";
 
 // Drives Excalidraw in jsdom with the bytes kitty would send, as tests/editor.test.ts does
 // for Chrome. Needs `npm run build` first; scripts/check.sh does that.
@@ -81,6 +82,18 @@ describe("native editor", () => {
     const count = (await elements()).length;
     await send("\x1b[3~\x1b[3;1:3~");
     expect(await elements()).toHaveLength(count - 1);
+  });
+
+  it("picks a tool from a click on the toolbar row", async () => {
+    // A press on the first row at column 16, inside " R rectangle ", with 10x20 cells.
+    const cell = { width: 10, height: 20 };
+    for (const event of new InputParser().feed("\x1b[<0;151;11M\x1b[<0;151;11m")) {
+      const routed = routeEvent(event, cell);
+      if ("tool" in routed && routed.tool) await editor.tools.select(routed.tool);
+    }
+    expect(await editor.tools.active()).toBe("rectangle");
+    await send("\x1b[27u\x1b[27;1:3u\x1b[118u\x1b[118;1:3u");
+    expect(await editor.tools.active()).toBe("selection");
   });
 
   it("types capital letters and symbols with Shift held", async () => {
