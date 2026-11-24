@@ -35,8 +35,8 @@ export interface Editor {
   close(): Promise<void>;
   // Set when frames do not show Excalidraw's toolbar, so the terminal draws its own.
   tools?: Tools;
-  // Set when a drag only needs its latest position, because the editor has no freehand
-  // drawing; see takeNext().
+  // Set when a drag only needs its latest position: each move costs the editor a frame, and
+  // Excalidraw handles one drag move per animation frame anyway; see takeNext().
   latestDrag?: boolean;
 }
 

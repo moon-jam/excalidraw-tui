@@ -7,7 +7,7 @@ import type { DOMWindow } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Frame } from "../src/editor.ts";
 import { decodeMods, InputParser } from "../src/input.ts";
-import { darken, domCode, domKey, keyMods, NativeEditor } from "../src/native.ts";
+import { domCode, domKey, keyMods, NativeEditor } from "../src/native.ts";
 import { readScene, type Scene, writeScene } from "../src/scene.ts";
 import { routeEvent } from "../src/toolbar.ts";
 
@@ -286,11 +286,85 @@ describe("keys as the page sees them", () => {
   });
 });
 
+// The pixel at x, y of a raw RGBA frame.
+const pixel = (frame: Frame, x: number, y: number) => {
+  if (frame.format !== "rgba") throw new Error("expected a raw frame");
+  const at = (y * frame.width + x) * 4;
+  return [...frame.data.subarray(at, at + 4)];
+};
+// Pixels with any ink in the rectangle from x0, y0 to x1, y1.
+const ink = (frame: Frame, x0: number, y0: number, x1: number, y1: number) => {
+  let count = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (pixel(frame, x, y)[3]) count++;
+  return count;
+};
+const latestFrame = async (view: NativeEditor) => {
+  const frames: Frame[] = [];
+  await view.onFrame((frame) => frames.push(frame));
+  return () => {
+    const frame = frames.at(-1);
+    if (!frame) throw new Error("no frame yet");
+    return frame;
+  };
+};
+
+describe("freehand drawing", () => {
+  it("shows the stroke while drawing and saves it", async () => {
+    const view = await open(null, { width: 400, height: 300, scale: 1 });
+    try {
+      const frame = await latestFrame(view);
+      const drive = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await view.input(event);
+      };
+      expect(ink(frame(), 100, 100, 300, 200)).toBe(0);
+      // p, then a press and moves along a diagonal from 100,100 to 300,200.
+      const moves = Array.from({ length: 20 }, (_, i) => {
+        const step = i + 1;
+        return `\x1b[<32;${101 + step * 10};${101 + step * 5}M`;
+      }).join("");
+      await drive(`\x1b[112u\x1b[112;1:3u\x1b[<0;101;101M${moves}`);
+      // The stroke is on screen before the button comes up.
+      expect(ink(frame(), 190, 140, 210, 160)).toBeGreaterThan(20);
+      await drive("\x1b[<0;301;201m");
+      const saved = JSON.parse(await view.serialize()).elements as {
+        type: string;
+        points: number[][];
+      }[];
+      expect(saved.map((e) => e.type)).toEqual(["freedraw"]);
+      expect(saved[0]?.points.at(-1)).toEqual([200, 100]);
+    } finally {
+      await view.close();
+    }
+  });
+});
+
 describe("dark frames", () => {
-  it("match Excalidraw's dark theme colors", () => {
-    // White paper becomes Excalidraw's dark background #121212, and the default stroke
-    // #1e1e1e becomes light gray. Transparent pixels stay transparent.
-    const pixels = Buffer.from([255, 255, 255, 255, 30, 30, 30, 255, 0, 0, 0, 0]);
-    expect([...darken(pixels)]).toEqual([18, 18, 18, 255, 211, 211, 211, 255, 0, 0, 0, 0]);
+  it("apply Excalidraw's dark theme filter to the drawing", async () => {
+    // The box's fill, #a5d8ff, covers the middle of a 400x300 view. invert(93%)
+    // hue-rotate(180deg), the filter Excalidraw's dark theme puts on its canvases, turns it
+    // into about 21, 65, 99.
+    const scene = readScene("tests/fixtures/one-box.excalidraw");
+    const views = await Promise.all(
+      (["light", "dark"] as const).map((theme) =>
+        NativeEditor.open({
+          scene,
+          viewport: { width: 400, height: 300, scale: 1 },
+          webDir: "dist/web",
+          transparent: true,
+          theme,
+        }),
+      ),
+    );
+    try {
+      const [light, dark] = await Promise.all(views.map(latestFrame));
+      expect(pixel(light?.() as Frame, 200, 150)).toEqual([165, 216, 255, 255]);
+      const filtered = pixel(dark?.() as Frame, 200, 150);
+      for (const [index, value] of [21, 65, 99, 255].entries()) {
+        expect(Math.abs((filtered[index] ?? 0) - value)).toBeLessThanOrEqual(2);
+      }
+      expect(pixel(dark?.() as Frame, 0, 0)[3]).toBe(0);
+    } finally {
+      await Promise.all(views.map((view) => view.close()));
+    }
   });
 });

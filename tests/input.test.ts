@@ -106,7 +106,7 @@ describe("dragging", () => {
     expect(taken).toHaveLength(3);
   });
 
-  it("keeps only the latest drag point for an editor without freehand drawing", () => {
+  it("keeps only the latest drag point for an editor that asks for it", () => {
     const queue = parse("\x1b[<32;1;1M\x1b[<32;2;9M\x1b[<0;3;1m\x1b[<32;4;1M");
     const taken = [];
     for (let event = takeNext(queue, true); event; event = takeNext(queue, true)) taken.push(event);

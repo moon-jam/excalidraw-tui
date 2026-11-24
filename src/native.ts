@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import type { DOMWindow } from "jsdom";
 import type { Editor, EditorOptions, Frame, Tools, Viewport } from "./editor.ts";
@@ -25,15 +25,15 @@ const BUTTONS = {
 };
 
 // The real Excalidraw editor running in this process: the page bundle from web/main.tsx runs
-// in a jsdom window, and node-canvas draws its canvases. Input arrives as DOM events, and
+// in a jsdom window, and @napi-rs/canvas draws its canvases. Input arrives as DOM events, and
 // frames are the canvases' pixels, so no browser and no PNG encoding is involved.
 export class NativeEditor implements Editor {
   private window: DOMWindow;
   private scheduler: Scheduler;
   private size: Viewport;
-  private dark: boolean;
   // Not watched for paint, since compositing is not a change.
   private composite: CanvasRenderingContext2D;
+  private dark: boolean;
   private frameListener?: (frame: Frame) => void;
   private lastPixels?: Buffer;
   private dirty = true;
@@ -45,8 +45,8 @@ export class NativeEditor implements Editor {
     this.window = page.window;
     this.scheduler = page.scheduler;
     this.size = page.size;
-    this.dark = page.dark;
     this.composite = page.composite;
+    this.dark = page.dark;
     page.onPaint(() => {
       this.dirty = true;
       this.queueFlush();
@@ -164,12 +164,14 @@ export class NativeEditor implements Editor {
     const context = this.composite;
     if (context.canvas.width !== width || context.canvas.height !== height) {
       Object.assign(context.canvas, { width, height });
+      // Excalidraw's dark theme is this CSS filter on its canvases, which jsdom does not
+      // apply. A resize resets it.
+      if (this.dark) context.filter = "invert(93%) hue-rotate(180deg)";
     }
     context.clearRect(0, 0, width, height);
     for (const layer of layers) context.drawImage(layer as HTMLCanvasElement, 0, 0);
     const { data } = context.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-    if (this.dark) darken(pixels);
     if (this.lastPixels?.equals(pixels)) return;
     this.lastPixels = pixels;
     this.frameListener({
@@ -303,57 +305,64 @@ export function domCode(key: string): string {
   return [...key].length === 1 ? "" : key;
 }
 
-// Excalidraw's dark theme is the CSS filter invert(93%) hue-rotate(180deg) on its canvases.
-// node-canvas has no filters, so apply the same color matrix to the frame, in sRGB as
-// Chrome does. invert(a) maps c to a + (1 - 2a) c, and the hue-rotate rows each sum to 1.
-const HUE_180 = [
-  [-0.574, 1.43, 0.144],
-  [0.426, 0.43, 0.144],
-  [0.426, 1.43, -0.856],
-] as const;
-const ZEROS = Buffer.alloc(4096);
-// Changes the pixels in place and returns them.
-export function darken(rgba: Buffer): Buffer {
-  const pixels = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
-  const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
-  const [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = HUE_180;
-  for (let start = 0; start < rgba.length; start += ZEROS.length) {
-    const end = Math.min(start + ZEROS.length, rgba.length);
-    // Most of a drawing is transparent, so skip blocks of it with one memcmp.
-    if (ZEROS.compare(rgba, start, end, 0, end - start) === 0) continue;
-    for (let i = start / 4; i < end / 4; i++) {
-      if (words[i] === 0) continue;
-      const at = i * 4;
-      const r = pixels[at] ?? 0;
-      const g = pixels[at + 1] ?? 0;
-      const b = pixels[at + 2] ?? 0;
-      pixels[at] = 237.15 - 0.86 * (rr * r + rg * g + rb * b);
-      pixels[at + 1] = 237.15 - 0.86 * (gr * r + gg * g + gb * b);
-      pixels[at + 2] = 237.15 - 0.86 * (br * r + bg * g + bb * b);
-    }
-  }
-  return rgba;
-}
-
 type Page = {
   window: DOMWindow;
   scheduler: Scheduler;
   size: Viewport;
-  dark: boolean;
   composite: CanvasRenderingContext2D;
+  dark: boolean;
   onPaint(listener: () => void): void;
 };
 
 let fontsRegistered = false;
+// Excalidraw's fonts come as WOFF2 files that each hold one range of characters, which a
+// browser picks by unicode-range. Skia uses one file per family name, so each file gets a name
+// of its own, and a family in ctx.font becomes the list of its files; Skia then takes each
+// character from the first file that has it.
+const CHUNKS = new Map<string, string>();
+// Folders in Excalidraw's dist/prod/fonts and the family names Excalidraw asks for.
+const FAMILY_DIRS: Record<string, string> = {
+  Assistant: "Assistant",
+  Cascadia: "Cascadia",
+  ComicShanns: "Comic Shanns",
+  Excalifont: "Excalifont",
+  Liberation: "Liberation Sans",
+  Lilita: "Lilita One",
+  Nunito: "Nunito",
+  Virgil: "Virgil",
+  Xiaolai: "Xiaolai",
+};
+function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: string) {
+  for (const [folder, family] of Object.entries(FAMILY_DIRS)) {
+    const names = readdirSync(join(dir, folder)).map((file, index) => {
+      const name = `${family} ${index}`;
+      canvas.GlobalFonts.registerFromPath(join(dir, folder, file), name);
+      return `"${name}"`;
+    });
+    CHUNKS.set(family, names.join(", "));
+  }
+}
+const expanded = new Map<string, string>();
+function expandFont(font: string): string {
+  let out = expanded.get(font);
+  if (out === undefined) {
+    out = font;
+    for (const [family, names] of CHUNKS) {
+      out = out.replace(new RegExp(`(?<=^|[\\s,])"?${family}"?(?=\\s*(,|$))`), names);
+    }
+    expanded.set(font, out);
+  }
+  return out;
+}
 
 async function openPage(options: EditorOptions): Promise<Page> {
   let jsdom: typeof import("jsdom");
-  let canvas: typeof import("canvas");
+  let canvas: typeof import("@napi-rs/canvas");
   try {
-    [jsdom, canvas] = await Promise.all([import("jsdom"), import("canvas")]);
+    [jsdom, canvas] = await Promise.all([import("jsdom"), import("@napi-rs/canvas")]);
   } catch (error) {
     throw new Error(
-      `The --native editor needs the jsdom and canvas packages (${(error as Error).message.split("\n")[0]}). ` +
+      `The --native editor needs the jsdom and @napi-rs/canvas packages (${(error as Error).message.split("\n")[0]}). ` +
         "Reinstall excalidraw-tui, or run without --native.",
     );
   }
@@ -362,13 +371,9 @@ async function openPage(options: EditorOptions): Promise<Page> {
   // means every few frames, and marking Excalidraw's heap took more CPU than drawing.
   // Counting that memory in V8's global heap limit halved the CPU time of a drag.
   setFlagsFromString("--external-memory-accounted-in-global-limit");
-  // node-canvas only finds fonts registered before its first canvas, and once per process.
   if (!fontsRegistered) {
     fontsRegistered = true;
-    const dir = join(options.webDir, "ttf");
-    for (const file of readdirSync(dir).filter((f) => f.endsWith(".ttf"))) {
-      canvas.registerFont(join(dir, file), { family: basename(file, ".ttf") });
-    }
+    registerFonts(canvas, join(options.webDir, "fonts"));
   }
   const dom = new jsdom.JSDOM('<!doctype html><body style="margin: 0"><div id="root"></div>', {
     url: "http://localhost/",
@@ -383,8 +388,9 @@ async function openPage(options: EditorOptions): Promise<Page> {
   const scheduler = new Scheduler(window);
   stubBrowser(window, size);
   const composite = window.document.createElement("canvas").getContext("2d");
-  if (!composite) throw new Error("node-canvas did not create a canvas.");
+  if (!composite) throw new Error("@napi-rs/canvas did not create a canvas.");
   const paintListeners: (() => void)[] = [];
+  Object.assign(window, { Path2D: canvas.Path2D });
   watchPaint(window, () => {
     for (const listener of paintListeners) listener();
   });
@@ -397,8 +403,8 @@ async function openPage(options: EditorOptions): Promise<Page> {
     window,
     scheduler,
     size,
-    dark: options.theme === "dark",
     composite,
+    dark: options.theme === "dark",
     onPaint: (listener) => paintListeners.push(listener),
   };
 }
@@ -415,6 +421,15 @@ function watchPaint(window: DOMWindow, onPaint: () => void): void {
     );
     if (context && !watched.has(context)) {
       watched.add(context);
+      const font = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(context), "font");
+      let asked = "10px sans-serif";
+      Object.defineProperty(context, "font", {
+        get: () => asked,
+        set(this: unknown, value: string) {
+          asked = value;
+          font?.set?.call(this, expandFont(value));
+        },
+      });
       for (const name of PAINT) {
         const paint = context[name] as (...a: unknown[]) => unknown;
         context[name] = function (this: unknown, ...a: unknown[]) {
@@ -471,20 +486,6 @@ function stubBrowser(window: DOMWindow, size: Viewport): void {
       load() {
         return Promise.resolve(this);
       }
-    },
-    // shortcut: freedraw strokes are Path2D objects, which node-canvas cannot draw, so they
-    // stay invisible. Upgrade with a canvas library that has Path2D.
-    Path2D: class {
-      addPath() {}
-      moveTo() {}
-      lineTo() {}
-      bezierCurveTo() {}
-      quadraticCurveTo() {}
-      closePath() {}
-      rect() {}
-      roundRect() {}
-      arc() {}
-      ellipse() {}
     },
     // Nothing leaves the machine. jsdom has no fetch and loads no images, styles, scripts,
     // or frames unless asked; these are the two ways left to reach the network.
