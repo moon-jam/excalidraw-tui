@@ -124,11 +124,13 @@ function parseCsi(params: string, final: string): InputEvent | undefined {
   if (final === "u") {
     const [codes, modsField, textField] = params.split(";");
     const code = Number((codes ?? "").split(":")[0]);
-    const key = keyFromCode(code);
-    if (!key) return undefined;
     const text = textField
       ? String.fromCodePoint(...textField.split(":").map((c) => Number(c)))
       : "";
+    // Text with no key behind it, such as an input method's commit, comes with key code 0.
+    if (code === 0) return text ? { kind: "text", text, paste: false } : undefined;
+    const key = keyFromCode(code);
+    if (!key) return undefined;
     return keyEvent(key, modsField, text);
   }
   if (final === "M" || final === "m") return parseMouse(params, final === "M");

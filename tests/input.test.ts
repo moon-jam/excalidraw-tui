@@ -142,3 +142,9 @@ describe("clicks", () => {
     expect(countPress(first, { button: "right", x: 100, y: 100 }, 1100, 5).count).toBe(1);
   });
 });
+
+describe("input methods", () => {
+  it("reads committed text that has no key behind it as text", () => {
+    expect(parse("\x1b[0;;20013:25991u")).toEqual([{ kind: "text", text: "中文", paste: false }]);
+  });
+});
