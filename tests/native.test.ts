@@ -715,6 +715,13 @@ describe("text editing", () => {
     expect((await texts()).find((t) => t.text === "ok")?.containerId).toBe(box?.id);
   });
 
+  it("types what an input method commits on Enter, not a new line", async () => {
+    // As kitty sends a Zhuyin commit: key releases while composing, then Enter with the text.
+    await drive(`${key(116)}${click(600, 250)}\x1b[12555;1:3u\x1b[711;1:3u\x1b[32;1:3u`);
+    await drive(`\x1b[13;1:2;20320:22909:19990:30028u\x1b[13;1:3u${esc}`);
+    expect((await texts()).map((t) => t.text)).toContain("你好世界");
+  });
+
   it("pastes into the text being edited, and pastes a new text element otherwise", async () => {
     await drive(`${key(116)}${click(400, 300)}\x1b[200~pasted\x1b[201~${esc}`);
     expect((await texts()).map((t) => t.text)).toContain("pasted");

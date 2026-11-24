@@ -120,6 +120,13 @@ function keyEvent(key: string, modsField: string | undefined, text = ""): InputE
   return { kind: "key", action: "down", key, text, mods };
 }
 
+// Whether a key's text is what the key types: the key itself (a, 中, é on a layout with that
+// key), Space's space, or one printable ASCII character such as Shift+a's "A" or Shift+1's "!".
+function typesItself(key: string, text: string): boolean {
+  const own = key === "Space" ? " " : [...key].length === 1 ? key : "";
+  return text === own || (own !== "" && /^[\x20-\x7e]$/.test(text));
+}
+
 function parseCsi(params: string, final: string): InputEvent | undefined {
   if (final === "u") {
     const [codes, modsField, textField] = params.split(";");
@@ -131,6 +138,9 @@ function parseCsi(params: string, final: string): InputEvent | undefined {
     if (code === 0) return text ? { kind: "text", text, paste: false } : undefined;
     const key = keyFromCode(code);
     if (!key) return undefined;
+    // An input method commits its text on the key that ends composing, such as Enter or Space
+    // for Zhuyin, so text the key does not type itself is a commit, not a key press.
+    if (text && !typesItself(key, text)) return { kind: "text", text, paste: false };
     return keyEvent(key, modsField, text);
   }
   if (final === "M" || final === "m") return parseMouse(params, final === "M");

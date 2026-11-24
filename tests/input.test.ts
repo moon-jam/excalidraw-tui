@@ -147,4 +147,47 @@ describe("input methods", () => {
   it("reads committed text that has no key behind it as text", () => {
     expect(parse("\x1b[0;;20013:25991u")).toEqual([{ kind: "text", text: "中文", paste: false }]);
   });
+  it("takes text an input method commits on Enter or Space as text, as kitty sends it", () => {
+    // Recorded in kitty with macOS Zhuyin: while composing only key releases arrive, then the
+    // commit is an Enter repeat carrying the text, then Enter's release.
+    const up = (key: string) => ({
+      kind: "key",
+      action: "up",
+      key,
+      text: "",
+      mods: expect.any(Object),
+    });
+    expect(parse("\x1b[12555;1:3u\x1b[711;1:3u\x1b[32;1:3u")).toEqual([
+      up(String.fromCodePoint(12555)),
+      up(String.fromCodePoint(711)),
+      up("Space"),
+    ]);
+    expect(parse("\x1b[13;1:2;20320:22909:19990:30028u\x1b[13;1:3u")).toEqual([
+      { kind: "text", text: "你好世界", paste: false },
+      up("Enter"),
+    ]);
+    expect(parse("\x1b[13;1:2;21704:25695u")).toEqual([
+      { kind: "text", text: "哈摟", paste: false },
+    ]);
+    expect(parse("\x1b[13;1:2;21834:21834:21834:21834:21834u")).toEqual([
+      { kind: "text", text: "啊啊啊啊啊", paste: false },
+    ]);
+    // Space or a digit that commits Chinese, and a dead key's composed é, are commits too.
+    expect(parse("\x1b[32;1;20013u\x1b[49;1;36984u\x1b[101;1;233u").map((e) => e.kind)).toEqual([
+      "text",
+      "text",
+      "text",
+    ]);
+  });
+
+  it("keeps a key's own text as a key press: Shift's capitals and symbols, Space, other layouts", () => {
+    const keys = parse("\x1b[97;2;65u\x1b[49;2;33u\x1b[32;1;32u\x1b[20013;1;20013u\x1b[233;1;233u");
+    expect(keys.map((e) => (e.kind === "key" ? `${e.key} ${e.text}` : e.kind))).toEqual([
+      "a A",
+      "1 !",
+      "Space  ",
+      "中 中",
+      "é é",
+    ]);
+  });
 });
