@@ -10,7 +10,7 @@
 
 - kitty，或其他支援 kitty graphics protocol 和 kitty keyboard protocol 的終端機
 - Node.js 24 以上
-- Google Chrome，或用 `--browser` 指定任何 Chromium 系的瀏覽器
+- Google Chrome，或用 `--browser` 指定任何 Chromium 系的瀏覽器。`--native` 不需要瀏覽器
 
 ## 安裝
 
@@ -29,6 +29,7 @@ npm 安裝時會順便 build 好 CLI。要開發 excalidraw-tui 本身的話，�
 | ---------------- | ---------------------------------------------------------------------------------------- |
 | `--scale N`      | 每個 CSS 像素對應幾個終端機像素。retina 螢幕預設 2，其他預設 1                           |
 | `--browser PATH` | 改用指定的 Chromium 系瀏覽器，不用 Google Chrome。也可以用 `EXCALIDRAW_TUI_BROWSER` 設定 |
+| `--native`       | 在 excalidraw-tui 裡面直接執行 Excalidraw，不用 Chrome。見下一節                         |
 
 不開編輯器，直接把圖匯出成 PNG：
 
@@ -36,9 +37,18 @@ npm 安裝時會順便 build 好 CLI。要開發 excalidraw-tui 本身的話，�
 excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 ```
 
+## 不用瀏覽器：`--native`
+
+`excalidraw-tui --native drawing.excalidraw` 在 excalidraw-tui 自己的 Node 行程裡執行同一個 Excalidraw 編輯器，所以不需要 Chrome、啟動比較快，而且每張畫面都是螢幕的完整解析度。這個模式剛加入，能做的事比 Chrome 編輯器少：
+
+- 可以用：畫矩形、菱形、橢圓、箭頭和線段；選取、移動、縮放大小和刪除；用滾輪、按住空白鍵拖曳或手形工具平移畫面；用 Ctrl 加滾輪縮放；復原和重做；用 Ctrl+S 存檔。圖裡原有的文字會顯示出來。
+- 還不能用：輸入文字、手繪（圖裡原有的手繪筆畫不會顯示）、樣式面板、右鍵選單、素材庫、插入圖片和貼上。
+
+Excalidraw 本身的工具列不會畫出來，所以第一列會列出各個工具和它的字母快捷鍵（`V` 選取、`R` 矩形、`D` 菱形、`O` 橢圓、`A` 箭頭、`L` 線段、`E` 橡皮擦、`H` 手形），並標出目前的工具。按字母鍵或點工具名稱都可以切換。`--native` 需要 `canvas` 套件，npm 會安裝它預先編譯好的執行檔；安裝失敗的話，Chrome 編輯器還是能用。
+
 ## 運作方式
 
-[docs/architecture.md](docs/architecture.md) 從按下一個鍵開始，一路說明它經過終端機、CLI 和 Chrome，再變成一張畫面回來的過程。
+[docs/architecture.md](docs/architecture.md) 從按下一個鍵開始，一路說明它經過終端機、CLI 和 Chrome，再變成一張畫面回來的過程，也說明 `--native` 怎麼不靠 Chrome 執行 Excalidraw。
 
 ## 參與開發
 

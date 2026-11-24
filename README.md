@@ -10,7 +10,7 @@ Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) te
 
 - kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol
 - Node.js 24 or later
-- Google Chrome, or any Chromium-based browser passed with `--browser`
+- Google Chrome, or any Chromium-based browser passed with `--browser`. `--native` needs no browser
 
 ## Install
 
@@ -29,6 +29,7 @@ The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) sa
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | `--scale N`      | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere                    |
 | `--browser PATH` | A Chromium-based browser to use instead of Google Chrome. Also read from `EXCALIDRAW_TUI_BROWSER` |
+| `--native`       | Run Excalidraw inside excalidraw-tui instead of Chrome. See below                                 |
 
 Export a drawing to PNG without opening the editor:
 
@@ -36,9 +37,18 @@ Export a drawing to PNG without opening the editor:
 excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 ```
 
+## Without a browser: `--native`
+
+`excalidraw-tui --native drawing.excalidraw` runs the same Excalidraw editor inside excalidraw-tui's own Node process, so it needs no Chrome, starts faster, and shows every frame at the screen's full resolution. It is new and does less than the Chrome editor:
+
+- Works: drawing rectangles, diamonds, ellipses, arrows, and lines; selecting, moving, resizing, and deleting; panning with the wheel, Space and drag, or the hand tool; zooming with Ctrl and the wheel; undo and redo; saving with Ctrl+S. Text already in a drawing is shown.
+- Not yet: typing text, freehand drawing (existing freehand strokes are not shown), the style panel, the context menu, the library, inserting images, and pasting.
+
+Excalidraw's own toolbar is not drawn, so the first row lists the tools with their letter shortcuts (`V` select, `R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `E` eraser, `H` hand) and highlights the active one. Press a letter or click a tool name. `--native` needs the `canvas` package, which npm installs with a prebuilt binary; if that fails, the Chrome editor still works.
+
 ## How it works
 
-[docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Chrome, and back as a frame.
+[docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Chrome, and back as a frame, and explains how `--native` runs Excalidraw without Chrome.
 
 ## Contributing
 

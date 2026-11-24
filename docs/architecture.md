@@ -1,6 +1,6 @@
 # Architecture
 
-excalidraw-tui shows the real Excalidraw editor inside the kitty terminal. It does not reimplement any editing: a headless Chrome runs Excalidraw on 127.0.0.1, the terminal shows that page as images, and the CLI forwards the terminal's keys and mouse to the page.
+excalidraw-tui shows the real Excalidraw editor inside the kitty terminal. It does not reimplement any editing: a headless Chrome runs Excalidraw on 127.0.0.1, the terminal shows that page as images, and the CLI forwards the terminal's keys and mouse to the page. With `--native`, Excalidraw runs inside the CLI's own process instead; see [The native editor](#the-native-editor).
 
 ![The kitty terminal, the Node CLI, and the Excalidraw page in headless Chrome](diagrams/architecture.png)
 
@@ -16,10 +16,10 @@ excalidraw-tui shows the real Excalidraw editor inside the kitty terminal. It do
 
 1. kitty sends bytes such as `ESC [ 114 u` (the `r` key pressed) or `ESC [ < 0 ; 401 ; 301 M` (left button down at pixel 400, 300) to the CLI's stdin.
 2. `InputParser` in `src/input.ts` turns them into `InputEvent` values. Key names follow Playwright (`"r"`, `"Enter"`, `"ArrowLeft"`), and mouse positions stay in terminal pixels.
-3. `run()` in `src/app.ts` queues the events and applies them one at a time. `takeNext()` drops a mouse move when a newer move is already waiting, because each move costs the browser about one frame.
-4. `Editor.input()` in `src/editor.ts` divides pixel positions by the scale and sends the event through Playwright. It holds Shift, Ctrl, Alt, and Meta to match each event, and counts repeated clicks so a double-click reaches Excalidraw as one.
-5. Chrome repaints and sends a screencast frame over CDP. `Editor` draws it at once; it is at the page's CSS size, which kitty scales up. Once the page has been still for 120 ms, `Editor.settle()` captures one frame at full resolution, so a retina screen ends up sharp.
-6. `Terminal.draw()` in `src/terminal.ts` writes the PNG to a temporary file and tells kitty to show it over the editor's cells. kitty reads the file and deletes it.
+3. `run()` in `src/app.ts` queues the events and applies them one at a time through the `Editor` interface in `src/editor.ts`, which `ChromeEditor` and `NativeEditor` implement. `takeNext()` drops a mouse move when a newer move is already waiting, because each move costs the browser about one frame.
+4. `ChromeEditor.input()` in `src/editor.ts` divides pixel positions by the scale and sends the event through Playwright. It holds Shift, Ctrl, Alt, and Meta to match each event, and counts repeated clicks so a double-click reaches Excalidraw as one.
+5. Chrome repaints and sends a screencast frame over CDP. `ChromeEditor` draws it at once; it is at the page's CSS size, which kitty scales up. Once the page has been still for 120 ms, `ChromeEditor.sharpen()` captures one frame at full resolution, so a retina screen ends up sharp.
+6. `Terminal.draw()` in `src/terminal.ts` writes the frame to a temporary file and tells kitty to show it over the editor's cells. kitty reads the file and deletes it.
 
 ## Saving
 
@@ -29,16 +29,35 @@ Ctrl+S (or Cmd+S) calls `window.tui.serialize()`, which uses Excalidraw's own `s
 
 At start the CLI asks the terminal whether it supports the kitty graphics protocol, how large the window and a cell are in pixels, and what its background color is. A dark background selects Excalidraw's dark theme. Cells taller than 28 pixels mean a retina screen, which renders at scale 2 unless `--scale` says otherwise.
 
-On exit, `Terminal.leave()` deletes the images, pops the kitty keyboard flags, turns mouse reporting and bracketed paste off, leaves the alternate screen, and restores the cursor. `Editor.close()` closes Chrome and the local server.
+On exit, `Terminal.leave()` deletes the images, pops the kitty keyboard flags, turns mouse reporting and bracketed paste off, leaves the alternate screen, and restores the cursor. `ChromeEditor.close()` closes Chrome and the local server.
+
+## The native editor
+
+`excalidraw-tui --native` runs the same page bundle, `dist/web/main.js` built from `web/main.tsx`, inside the CLI's own Node process. `NativeEditor` in `src/native.ts` gives it a [jsdom](https://github.com/jsdom/jsdom) window to run in and [node-canvas](https://github.com/Automattic/node-canvas) to draw with, so no browser starts.
+
+![The kitty terminal and the Node CLI, with Excalidraw in a jsdom window inside it](diagrams/native.png)
+
+1. `openPage()` creates the jsdom window and evaluates the bundle with `window.eval`. jsdom runs no `<script>` and loads no images, styles, or frames, has no `fetch`, and `stubBrowser()` makes `XMLHttpRequest` and `WebSocket` throw, so nothing reaches the network.
+2. jsdom has no layout, so `stubBrowser()` reports the viewport's size for every element and adds what Excalidraw needs and jsdom lacks: `matchMedia`, `ResizeObserver`, `FontFace`, `document.fonts`, and a `Path2D` that draws nothing. `navigator.platform` follows the machine, so Excalidraw takes Cmd on macOS and Ctrl elsewhere, as in Chrome.
+3. `Scheduler` gives the page `requestAnimationFrame` and `setImmediate`. A frame runs as soon as something asks for one rather than on a 60 Hz clock, so a mouse move is drawn at once; a request made during frame callbacks waits 16 ms, as in a browser, because Excalidraw keeps one animation asking for every frame.
+4. `NativeEditor.input()` turns an `InputEvent` into the DOM events a browser sends: pointer, mouse, click, and dblclick events on the interactive canvas, wheel events with `ctrlKey` for zoom, and keyboard events on the focused element with `key` and `code` as on a US layout (`domKey()` and `domCode()`). It then waits until React and Excalidraw have nothing left to run and the frame has gone out. Because each move costs about a frame, `takeNext()` keeps only the latest of several waiting drag moves for this editor, which has no freehand drawing.
+5. Any paint on a canvas queues a flush. `flush()` draws Excalidraw's canvases (static, new element, interactive) onto one, reads its pixels, and sends them as a raw RGBA frame if they differ from the last one. Excalidraw's dark theme is a CSS filter, `invert(93%) hue-rotate(180deg)`, which node-canvas cannot apply, so `darken()` applies the same color matrix to the pixels.
+6. `Terminal.draw()` writes the raw pixels to a temporary file and sends them with `f=32` and their size, so no PNG is encoded. Raw frames are about 14.6 MB at 2394x1520, which took about 7 ms to write; encoding the same frame as a PNG took node-canvas about 100 ms even at its fastest setting.
+
+Excalidraw's toolbar is HTML, which jsdom keeps but nothing draws, so `Terminal.toolbar()` draws the tools on the first row from `toolbarLine()` in `src/toolbar.ts`. `routeEvent()` turns a press on that row into a tool choice through `Editor.tools` and moves other mouse positions up one row. node-canvas reads TTF but not WOFF2, so `scripts/build.ts` copies Excalidraw's fonts as TTF from `@excalidraw/utils` into `dist/web/ttf`, named after the family Excalidraw asks for.
+
+The native editor does not yet edit text, draw freehand strokes (node-canvas has no `Path2D`), or show the style panel, context menu, or library, which are HTML. Pastes and IME text are dropped.
 
 ## Glossary
 
 | Term                 | Meaning                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| frame                | One PNG of the editor page, shown in the terminal                                                                     |
+| frame                | One image of the editor shown in the terminal: a PNG from Chrome, or raw RGBA pixels from the native editor           |
 | draft frame          | A screencast frame at the page's CSS size, drawn while the page changes                                               |
 | scale                | Terminal pixels per CSS pixel. 2 on a retina screen                                                                   |
-| viewport             | The editor page's size in CSS pixels: the terminal minus the status line, divided by the scale                        |
+| viewport             | The editor page's size in CSS pixels: the terminal minus the status line (and toolbar row), divided by the scale      |
 | kitty keyboard mode  | The terminal mode where every key arrives as `CSI code ; modifiers : event u`, with separate press and release events |
 | SGR pixel mouse mode | The terminal mode where mouse events arrive as `CSI < button ; x ; y M` with x and y in pixels                        |
-| bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`                                                   |
+| bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`, `activeTool()`, `setTool()`                      |
+| native editor        | `NativeEditor` in `src/native.ts`: Excalidraw in a jsdom window in the CLI's process, chosen with `--native`          |
+| toolbar row          | The first terminal row in the native editor, listing the tools with their letter shortcuts                            |
