@@ -1,0 +1,37 @@
+{
+  "name": "excalidraw-tui",
+  "version": "0.1.0",
+  "description": "Edit Excalidraw diagrams inside the kitty terminal",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "excalidraw-tui": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "check": "scripts/check.sh",
+    "diagrams": "node scripts/export-diagrams.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}
