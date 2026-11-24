@@ -40,7 +40,7 @@ terminal reports single presses. Count presses on the same spot within
 
 Each pull request says what changed, why, where it sits on the diagrams, and how it was verified. GitHub fills in [`.github/pull_request_template.md`](.github/pull_request_template.md) when you open a pull request in the browser; `gh pr create --body` does not, so fill in its sections yourself.
 
-When you change behavior, name the test that verifies it, and add one in the same pull request if none does. The editor tests in `tests/editor.test.ts` drive the real Excalidraw page in headless Chrome with the bytes kitty sends, so they need Google Chrome and a build. A change to what the user sees or types should also be tried in kitty.
+When you change behavior, name the test that verifies it, and add one in the same pull request if none does. The editor tests in `tests/editor.test.ts` drive the real Excalidraw page in headless Chrome with the bytes kitty sends, so they need Google Chrome and a build. A change to what the user sees or types should also be tried in kitty. While you work, `npm run dev` rebuilds `dist/` each time you save a file, so restarting `node dist/cli.js drawing.excalidraw` picks up the change.
 
 When you work with an AI agent, `.claude/skills/` (other agents read the same files from `.agents/skills/`) holds this repository's rules for changing code, opening pull requests, and reviewing. Claude Code also runs `scripts/check.sh` before an agent finishes.
 
