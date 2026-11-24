@@ -1,16 +1,16 @@
 import { inflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Editor } from "../src/editor.ts";
+import { ChromeEditor, type Frame } from "../src/editor.ts";
 import { InputParser } from "../src/input.ts";
 import { readScene } from "../src/scene.ts";
 
 // Drives the real editor in headless Chrome with the bytes kitty would send.
 // Needs `npm run build` first; scripts/check.sh does that.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-let editor: Editor;
+let editor: ChromeEditor;
 
 beforeAll(async () => {
-  editor = await Editor.open({
+  editor = await ChromeEditor.open({
     scene: readScene("tests/fixtures/one-box.excalidraw"),
     viewport: { width: 1000, height: 700, scale: 1 },
     webDir: "dist/web",
@@ -77,9 +77,9 @@ describe("editor", () => {
   });
 
   it("streams PNG frames when the page repaints", async () => {
-    const frame = new Promise<Buffer>((resolve) => editor.onFrame(resolve));
+    const frame = new Promise<Frame>((resolve) => editor.onFrame(resolve));
     await send("\x1b[<32;101;101M");
-    expect((await frame).subarray(0, 4)).toEqual(PNG);
+    expect((await frame).data.subarray(0, 4)).toEqual(PNG);
   });
 
   it("cannot reach anything beyond 127.0.0.1", async () => {
@@ -111,7 +111,7 @@ describe("editor", () => {
 
 describe("frames on a retina terminal", () => {
   it("settle at the terminal's pixel size, not the page's CSS size", async () => {
-    const retina = await Editor.open({
+    const retina = await ChromeEditor.open({
       scene: null,
       viewport: { width: 400, height: 300, scale: 2 },
       webDir: "dist/web",
@@ -120,8 +120,8 @@ describe("frames on a retina terminal", () => {
     try {
       const sizes: number[][] = [];
       await new Promise<void>((resolve) =>
-        retina.onFrame((frame) => {
-          sizes.push([frame.readUInt32BE(16), frame.readUInt32BE(20)]);
+        retina.onFrame(({ data }) => {
+          sizes.push([data.readUInt32BE(16), data.readUInt32BE(20)]);
           if (sizes.at(-1)?.[0] === 800) resolve();
         }),
       );
@@ -147,7 +147,7 @@ function firstPixel(png: Buffer): number[] {
 
 describe("the terminal view", () => {
   it("draws no background but saves the drawing's own", async () => {
-    const view = await Editor.open({
+    const view = await ChromeEditor.open({
       scene: readScene("tests/fixtures/one-box.excalidraw"),
       viewport: { width: 400, height: 300, scale: 1 },
       webDir: "dist/web",
@@ -156,7 +156,7 @@ describe("the terminal view", () => {
       theme: "dark",
     });
     try {
-      const frame = await new Promise<Buffer>((resolve) => view.onFrame(resolve));
+      const { data: frame } = await new Promise<Frame>((resolve) => view.onFrame(resolve));
       expect(frame[25]).toBe(6); // color type RGBA
       expect(firstPixel(frame)[3]).toBe(0);
       expect(JSON.parse(await view.serialize()).appState.viewBackgroundColor).toBe("#ffffff");

@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { viewportFor } from "../src/app.ts";
-import { placePngFile } from "../src/kitty.ts";
+import { placeFile } from "../src/kitty.ts";
 
 describe("graphics protocol", () => {
   it("sends the temporary file path base64 encoded", () => {
     const path = "/tmp/tty-graphics-protocol-x.png";
-    expect(placePngFile(2, path, 80, 23)).toBe(
+    expect(placeFile(2, path, 80, 23)).toBe(
       `\x1b_Ga=T,f=100,t=t,i=2,c=80,r=23,q=2,C=1;${Buffer.from(path).toString("base64")}\x1b\\`,
     );
+  });
+
+  it("gives the pixel size of a raw RGBA frame", () => {
+    expect(
+      placeFile(1, "/tmp/tty-graphics-protocol-x.rgba", 80, 23, { width: 800, height: 600 }),
+    ).toContain("\x1b_Ga=T,f=32,s=800,v=600,t=t,i=1,c=80,r=23,q=2,C=1;");
   });
 });
 

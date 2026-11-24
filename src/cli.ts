@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Interrupted, run } from "./app.ts";
-import { Editor } from "./editor.ts";
+import { ChromeEditor } from "./editor.ts";
 import { readScene } from "./scene.ts";
 
 const USAGE = `Usage:
@@ -17,7 +17,7 @@ save if it does not exist.`;
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "web");
 
 export async function exportPng(input: string, output: string, scale: number, browser?: string) {
-  const editor = await Editor.open({
+  const editor = await ChromeEditor.open({
     scene: readScene(input),
     viewport: { width: 800, height: 600, scale: 1 },
     webDir,

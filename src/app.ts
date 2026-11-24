@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { Editor, type Viewport } from "./editor.ts";
+import { ChromeEditor, type Editor, type Viewport } from "./editor.ts";
 import { type InputEvent, isShortcut, takeNext } from "./input.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
@@ -57,7 +57,7 @@ export async function run(file: string, options: AppOptions): Promise<void> {
         "This terminal does not support the kitty graphics protocol. Run excalidraw-tui in kitty.",
       );
     }
-    opening = Editor.open({
+    opening = ChromeEditor.open({
       scene,
       viewport: viewportFor(capabilities, terminal.rows, options.scale),
       webDir: options.webDir,
@@ -88,8 +88,8 @@ async function session(file: string, terminal: Terminal, editor: Editor, scale?:
     terminal.status(`${name}${dirty ? " (modified)" : ""}  ${notice || HELP}`);
   };
 
-  await editor.onFrame((png) => {
-    terminal.draw(png);
+  await editor.onFrame((frame) => {
+    terminal.draw(frame);
   });
   await show();
 

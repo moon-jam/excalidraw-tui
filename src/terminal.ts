@@ -1,8 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Frame } from "./editor.ts";
 import { type InputEvent, InputParser, type Report } from "./input.ts";
-import { deleteImage, ENTER, LEAVE, moveTo, placePngFile, QUERY, statusLine } from "./kitty.ts";
+import { deleteImage, ENTER, LEAVE, moveTo, placeFile, QUERY, statusLine } from "./kitty.ts";
 
 export type Capabilities = {
   graphics: boolean;
@@ -84,17 +85,18 @@ export class Terminal {
   }
 
   // Place the new frame first, then delete the previous one, so the screen never blanks.
-  draw(png: Buffer): void {
+  draw(frame: Frame): void {
     if (!this.active) return;
     const previous = this.frame;
     this.frame = previous === 1 ? 2 : 1;
     const path = join(
       tmpdir(),
-      `tty-graphics-protocol-excalidraw-tui-${process.pid}-${this.frame}.png`,
+      `tty-graphics-protocol-excalidraw-tui-${process.pid}-${this.frame}.${frame.format}`,
     );
-    writeFileSync(path, png);
+    writeFileSync(path, frame.data);
     const remove = previous ? deleteImage(previous) : "";
-    const image = placePngFile(this.frame, path, this.columns, this.rows - 1);
+    const rgba = frame.format === "rgba" ? frame : undefined;
+    const image = placeFile(this.frame, path, this.columns, this.rows - 1, rgba);
     this.output.write(moveTo(1, 1) + image + remove);
   }
 

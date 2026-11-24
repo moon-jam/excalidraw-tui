@@ -17,6 +17,24 @@ export type EditorOptions = {
   theme?: "light" | "dark";
 };
 
+// A picture of the editor for the terminal: a PNG, or raw 8-bit RGBA with straight alpha.
+export type Frame =
+  | { format: "png"; data: Buffer }
+  | { format: "rgba"; data: Buffer; width: number; height: number };
+
+// What app.ts needs from an editor, whichever engine runs Excalidraw.
+export interface Editor {
+  input(event: InputEvent): Promise<void>;
+  // The listener gets a frame each time the editor's picture changes.
+  onFrame(listener: (frame: Frame) => void): Promise<void>;
+  resize(viewport: Viewport): Promise<void>;
+  serialize(): Promise<string>;
+  // Excalidraw's scene version, which changes with every edit.
+  version(): Promise<number>;
+  onDisconnect(listener: () => void): void;
+  close(): Promise<void>;
+}
+
 const MODIFIERS: [keyof Mods, string][] = [
   ["shift", "Shift"],
   ["ctrl", "Control"],
@@ -29,11 +47,11 @@ const SETTLE_MS = 120;
 
 // A headless Chrome running the real Excalidraw editor. The terminal side sends it input
 // events and draws the frames it produces.
-export class Editor {
+export class ChromeEditor implements Editor {
   private held = new Set<string>();
   private lastDown = { button: "", x: 0, y: 0, at: 0, count: 0 };
   private screencast?: CDPSession;
-  private frameListener?: (png: Buffer) => void;
+  private frameListener?: (frame: Frame) => void;
 
   private browser: Browser;
   private page: Page;
@@ -55,7 +73,7 @@ export class Editor {
     this.stopServer = stopServer;
   }
 
-  static async open(options: EditorOptions): Promise<Editor> {
+  static async open(options: EditorOptions): Promise<ChromeEditor> {
     const server = await serve(options.webDir);
     let browser: Browser;
     try {
@@ -77,7 +95,7 @@ export class Editor {
       );
     }
     try {
-      return await Editor.load(browser, server, options);
+      return await ChromeEditor.load(browser, server, options);
     } catch (error) {
       await browser.close().catch(() => {});
       server.close();
@@ -89,7 +107,7 @@ export class Editor {
     browser: Browser,
     server: { url: string; close(): void },
     options: EditorOptions,
-  ): Promise<Editor> {
+  ): Promise<ChromeEditor> {
     const { width, height, scale } = options.viewport;
     const context = await browser.newContext({
       viewport: { width, height },
@@ -123,7 +141,7 @@ export class Editor {
     }
     await page.goto(server.url);
     await page.waitForFunction(() => window.tui !== undefined, null, { timeout: 30_000 });
-    return new Editor(browser, page, cdp, options.viewport, server.close);
+    return new ChromeEditor(browser, page, cdp, options.viewport, server.close);
   }
 
   async serialize(): Promise<string> {
@@ -146,7 +164,7 @@ export class Editor {
   }
 
   // Stream a PNG for every repaint. Chrome only sends frames when the page changes.
-  async onFrame(listener: (png: Buffer) => void): Promise<void> {
+  async onFrame(listener: (frame: Frame) => void): Promise<void> {
     this.frameListener = listener;
     await this.startScreencast();
   }
@@ -271,7 +289,7 @@ export class Editor {
       clearTimeout(this.settleTimer);
       const dragging = Date.now() - this.draggedAt < SETTLE_MS;
       if (this.viewport.scale <= 1 || dragging) {
-        this.frameListener?.(Buffer.from(data, "base64"));
+        this.frameListener?.({ format: "png", data: Buffer.from(data, "base64") });
         if (this.viewport.scale > 1)
           this.settleTimer = setTimeout(() => void this.sharpen(), SETTLE_MS);
       } else {
@@ -306,7 +324,8 @@ export class Editor {
         const png = await this.captureAt(this.viewport.scale).catch(() => undefined);
         // Drop it if a drag frame newer than this capture is already on screen.
         const dragging = Date.now() - this.draggedAt < SETTLE_MS;
-        if (png && !(dragging && generation !== this.generation)) this.frameListener?.(png);
+        if (png && !(dragging && generation !== this.generation))
+          this.frameListener?.({ format: "png", data: png });
       } while (this.repaintedWhileSharpening);
     } finally {
       this.sharpening = false;

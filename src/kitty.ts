@@ -7,12 +7,20 @@ function graphics(control: string, payload = ""): string {
   return `${ESC}_G${control};${payload}${ESC}\\`;
 }
 
-// Show a PNG that kitty reads from a temporary file and deletes afterwards, scaled to fill
-// columns x rows cells. kitty only deletes files whose path contains
-// "tty-graphics-protocol". C=1 keeps the cursor still.
-export function placePngFile(id: number, path: string, columns: number, rows: number): string {
+// Show an image that kitty reads from a temporary file and deletes afterwards, scaled to
+// fill columns x rows cells. The file holds a PNG, or raw RGBA pixels when rgba gives their
+// size. kitty only deletes files whose path contains "tty-graphics-protocol". C=1 keeps
+// the cursor still.
+export function placeFile(
+  id: number,
+  path: string,
+  columns: number,
+  rows: number,
+  rgba?: { width: number; height: number },
+): string {
+  const format = rgba ? `f=32,s=${rgba.width},v=${rgba.height}` : "f=100";
   return graphics(
-    `a=T,f=100,t=t,i=${id},c=${columns},r=${rows},q=2,C=1`,
+    `a=T,${format},t=t,i=${id},c=${columns},r=${rows},q=2,C=1`,
     Buffer.from(path).toString("base64"),
   );
 }
