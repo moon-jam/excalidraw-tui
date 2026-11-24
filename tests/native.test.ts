@@ -1,0 +1,227 @@
+import { mkdtempSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DOMWindow } from "jsdom";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Frame } from "../src/editor.ts";
+import { decodeMods, InputParser } from "../src/input.ts";
+import { darken, domCode, domKey, keyMods, NativeEditor } from "../src/native.ts";
+import { readScene, type Scene, writeScene } from "../src/scene.ts";
+
+// Drives Excalidraw in jsdom with the bytes kitty would send, as tests/editor.test.ts does
+// for Chrome. Needs `npm run build` first; scripts/check.sh does that.
+let editor: NativeEditor;
+// Excalidraw takes Cmd on macOS and Ctrl elsewhere, as in a browser on this machine.
+const command = process.platform === "darwin" ? 9 : 5;
+
+const open = (scene: Scene | null, viewport = { width: 1000, height: 700, scale: 1 }) =>
+  NativeEditor.open({ scene, viewport, webDir: "dist/web", transparent: true });
+
+beforeAll(async () => {
+  editor = await open(readScene("tests/fixtures/one-box.excalidraw"));
+});
+afterAll(() => editor?.close());
+
+async function send(bytes: string) {
+  for (const event of new InputParser().feed(bytes)) await editor.input(event);
+}
+
+type Element = { type: string; x: number; y: number; width: number; height: number };
+const elements = async (): Promise<Element[]> =>
+  (JSON.parse(await editor.serialize()).elements as (Element & { isDeleted: boolean })[]).filter(
+    (e) => !e.isDeleted,
+  );
+
+describe("native editor", () => {
+  it("loads the drawing from the file", async () => {
+    expect((await elements()).map((e) => e.type)).toEqual(["rectangle"]);
+  });
+
+  it("draws a rectangle from a key press and a mouse drag", async () => {
+    await send("\x1b[114u\x1b[114;1:3u");
+    await send("\x1b[<0;601;401M\x1b[<32;701;461M\x1b[<32;801;521M\x1b[<0;801;521m");
+    const boxes = (await elements()).filter((e) => e.type === "rectangle");
+    expect(boxes).toHaveLength(2);
+    expect(boxes[1]).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it("moves the selected rectangle with a drag", async () => {
+    const before = (await elements())[1];
+    await send("\x1b[<0;701;461M\x1b[<32;731;481M\x1b[<32;751;501M\x1b[<0;751;501m");
+    const after = (await elements())[1];
+    expect([after?.x, after?.y]).toEqual([(before?.x ?? 0) + 50, (before?.y ?? 0) + 40]);
+  });
+
+  it("undoes the move and redoes it", async () => {
+    const moved = (await elements())[1];
+    await send(`\x1b[122;${command}u\x1b[122;${command}:3u`);
+    expect((await elements())[1]?.x).toBe((moved?.x ?? 0) - 50);
+    await send(`\x1b[122;${command + 1}u\x1b[122;${command + 1}:3u`);
+    expect((await elements())[1]?.x).toBe(moved?.x);
+  });
+
+  it("pans with the wheel and zooms with Ctrl and the wheel", async () => {
+    const draw = async () => {
+      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;101;501M\x1b[<32;151;551M\x1b[<32;201;601M");
+      await send("\x1b[<0;201;601m");
+      return (await elements()).at(-1);
+    };
+    const first = await draw();
+    await send("\x1b[<65;101;501M\x1b[<65;101;501M");
+    const panned = await draw();
+    expect((panned?.y ?? 0) - (first?.y ?? 0)).toBe(120);
+    await send("\x1b[<80;101;501M\x1b[<80;101;501M");
+    const zoomed = await draw();
+    expect(zoomed?.width).toBeLessThan(100);
+  });
+
+  it("deletes the selected shape", async () => {
+    const count = (await elements()).length;
+    await send("\x1b[3~\x1b[3;1:3~");
+    expect(await elements()).toHaveLength(count - 1);
+  });
+
+  it("types capital letters and symbols with Shift held", async () => {
+    const window = (editor as unknown as { window: DOMWindow }).window;
+    const keys: string[] = [];
+    const record = (event: KeyboardEvent) =>
+      keys.push(`${event.key} ${event.code} ${event.shiftKey}`);
+    window.document.addEventListener("keydown", record);
+    await send("\x1b[57441;2u\x1b[97;2;65u\x1b[97;2:3u\x1b[49;2;33u\x1b[49;2:3u\x1b[57441;1:3u");
+    window.document.removeEventListener("keydown", record);
+    expect(keys).toEqual(["Shift ShiftLeft true", "A KeyA true", "! Digit1 true"]);
+  });
+
+  it("cannot reach the network", async () => {
+    let requests = 0;
+    const server = createServer((_request, response) => {
+      requests += 1;
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/x`;
+    try {
+      const window = (editor as unknown as { window: DOMWindow }).window;
+      expect(() => new window.XMLHttpRequest()).toThrow(/blocked/);
+      expect(() => new window.WebSocket(url.replace("http", "ws"))).toThrow(/blocked/);
+      expect("fetch" in window).toBe(false);
+      const { document } = window;
+      document.body.append(
+        Object.assign(document.createElement("img"), { src: url }),
+        Object.assign(document.createElement("link"), { rel: "stylesheet", href: url }),
+        Object.assign(document.createElement("script"), { src: url }),
+        Object.assign(document.createElement("iframe"), { src: url }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(requests).toBe(0);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("native frames", () => {
+  it("are raw RGBA at the terminal's pixel size, with no background", async () => {
+    const retina = await open(null, { width: 400, height: 300, scale: 2 });
+    try {
+      const frame = await new Promise<Frame>((resolve) => retina.onFrame(resolve));
+      expect(frame).toMatchObject({ format: "rgba", width: 800, height: 600 });
+      expect(frame.data.length).toBe(800 * 600 * 4);
+      expect(frame.data[3]).toBe(0);
+    } finally {
+      await retina.close();
+    }
+  });
+
+  it("are sent only when the picture changes", async () => {
+    const view = await open(null);
+    try {
+      let count = 0;
+      await view.onFrame(() => {
+        count += 1;
+      });
+      const sent = count;
+      const send = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await view.input(event);
+      };
+      // Hovering draws nothing, and a click on empty paper redraws the same picture.
+      await send("\x1b[<35;11;11M\x1b[<0;501;301M\x1b[<0;501;301m");
+      expect(count).toBe(sent);
+      await send("\x1b[114u\x1b[114;1:3u\x1b[<0;301;101M\x1b[<32;351;151M");
+      expect(count).toBeGreaterThan(sent);
+    } finally {
+      await view.close();
+    }
+  });
+
+  it("follow a resize", async () => {
+    const view = await open(null, { width: 400, height: 300, scale: 1 });
+    try {
+      const sizes: number[][] = [];
+      await view.onFrame((frame) => {
+        if (frame.format === "rgba") sizes.push([frame.width, frame.height]);
+      });
+      await view.resize({ width: 500, height: 200, scale: 2 });
+      expect(sizes.at(-1)).toEqual([1000, 400]);
+    } finally {
+      await view.close();
+    }
+  });
+});
+
+describe("saving from the native editor", () => {
+  it("writes the drawing's own background, not the terminal view's", async () => {
+    const scene = readScene("tests/fixtures/one-box.excalidraw");
+    scene.appState = { viewBackgroundColor: "#ffc9c9" };
+    const view = await open(scene);
+    try {
+      const path = join(mkdtempSync(join(tmpdir(), "native-")), "d.excalidraw");
+      writeScene(path, await view.serialize());
+      const saved = readScene(path);
+      expect(saved.appState?.viewBackgroundColor).toBe("#ffc9c9");
+      expect(saved.elements).toHaveLength(1);
+    } finally {
+      await view.close();
+    }
+  });
+});
+
+describe("keys as the page sees them", () => {
+  const mods = (value: number) => decodeMods(value);
+
+  it("names the character a key types", () => {
+    expect(domKey({ key: "a", text: "A", mods: mods(2) })).toBe("A");
+    expect(domKey({ key: "z", text: "", mods: mods(6) })).toBe("Z");
+    expect(domKey({ key: "z", text: "", mods: mods(5) })).toBe("z");
+    expect(domKey({ key: "Space", text: " ", mods: mods(1) })).toBe(" ");
+    expect(domKey({ key: "ArrowLeft", text: "", mods: mods(1) })).toBe("ArrowLeft");
+  });
+
+  it("names the physical key on a US layout", () => {
+    expect(["a", "1", "Space", "=", "Shift", "Enter", "é"].map(domCode)).toEqual([
+      "KeyA",
+      "Digit1",
+      "Space",
+      "Equal",
+      "ShiftLeft",
+      "Enter",
+      "",
+    ]);
+  });
+
+  it("reports a modifier key's own state after the key", () => {
+    expect(keyMods({ action: "down", key: "Shift", mods: mods(1) }).shift).toBe(true);
+    expect(keyMods({ action: "up", key: "Shift", mods: mods(2) }).shift).toBe(false);
+  });
+});
+
+describe("dark frames", () => {
+  it("match Excalidraw's dark theme colors", () => {
+    // White paper becomes Excalidraw's dark background #121212, and the default stroke
+    // #1e1e1e becomes light gray. Transparent pixels stay transparent.
+    const pixels = Buffer.from([255, 255, 255, 255, 30, 30, 30, 255, 0, 0, 0, 0]);
+    expect([...darken(pixels)]).toEqual([18, 18, 18, 255, 211, 211, 211, 255, 0, 0, 0, 0]);
+  });
+});

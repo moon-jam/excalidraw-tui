@@ -2,10 +2,11 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { ChromeEditor, type Editor, type Viewport } from "./editor.ts";
 import { type InputEvent, isShortcut, takeNext } from "./input.ts";
+import { NativeEditor } from "./native.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
 
-export type AppOptions = { webDir: string; browser?: string; scale?: number };
+export type AppOptions = { webDir: string; browser?: string; scale?: number; native?: boolean };
 
 const HELP = "Ctrl+S save  Ctrl+Q quit";
 
@@ -57,7 +58,7 @@ export async function run(file: string, options: AppOptions): Promise<void> {
         "This terminal does not support the kitty graphics protocol. Run excalidraw-tui in kitty.",
       );
     }
-    opening = ChromeEditor.open({
+    opening = (options.native ? NativeEditor : ChromeEditor).open({
       scene,
       viewport: viewportFor(capabilities, terminal.rows, options.scale),
       webDir: options.webDir,
