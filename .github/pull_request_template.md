@@ -6,7 +6,7 @@
 
 ## Where it sits on the diagrams
 
-<!-- The box or arrow in docs/diagrams/ this change touches, such as "the frames arrow from Chrome to the CLI". If the change alters something a diagram draws, update the diagram here. Write "none" if it does not touch the architecture. -->
+<!-- The box or arrow in docs/diagrams/ this change touches, such as "the frames arrow from the editor to the terminal". If the change alters something a diagram draws, update the diagram here. Write "none" if it does not touch the architecture. -->
 
 ## Verification
 

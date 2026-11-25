@@ -6,7 +6,7 @@ description: Review a pull request, branch, or uncommitted change in this reposi
 
 # excalidraw-tui review
 
-Green CI means lint, types, and tests pass. A review looks for what the tests do not ask: can a drawing be lost, does the terminal come back after exit, does every key and mouse action still reach the editor, does anything leave 127.0.0.1. A wrong finding costs the author a round trip, so every finding is verified before it goes in the report.
+Green CI means lint, types, and tests pass. A review looks for what the tests do not ask: can a drawing be lost, does the terminal come back after exit, does every key and mouse action still reach the editor, does anything reach the network. A wrong finding costs the author a round trip, so every finding is verified before it goes in the report.
 
 The report is for the user only. Nothing goes to GitHub until the user picks what to post.
 
@@ -32,7 +32,7 @@ Check every part the change touches against the original source, not a summary:
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Keyboard or mouse decoding, terminal modes, images | [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/), [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) |
 | The Excalidraw page, saving, exporting             | The types in `node_modules/@excalidraw/excalidraw/dist/types/`                                                                                                                                                                                   |
-| Driving Chrome                                     | The types in `node_modules/playwright-core/types/`                                                                                                                                                                                               |
+| The jsdom window, drawing                          | The types in `node_modules/jsdom/` (`@types/jsdom`) and `node_modules/@napi-rs/canvas/index.d.ts`                                                                                                                                                |
 | Architecture, terms                                | [docs/architecture.md](../../../docs/architecture.md)                                                                                                                                                                                            |
 | Commits, pull request description                  | [CONTRIBUTING.md](../../../CONTRIBUTING.md)                                                                                                                                                                                                      |
 
@@ -55,8 +55,8 @@ Refuting needs evidence. "Could not verify" or "unlikely" is unproven, not refut
 - losing or corrupting a drawing on save, or saving the terminal view's transparent background
 - leaving the terminal in raw mode, the alternate screen, or with images on it after exit or a crash
 - input that reaches the editor out of order, twice, or not at all
-- anything the page or the CLI sends beyond 127.0.0.1
-- a Chrome process left running after exit
+- anything the page or the CLI sends over the network
+- a frame written after the terminal was restored
 
 Each change usually stays safe because of one fact, such as "every save goes through `writeScene`". Find that fact and prove it with a run where you can, not only by citing code.
 

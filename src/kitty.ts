@@ -8,20 +8,19 @@ function graphics(control: string, payload = ""): string {
 }
 
 // Show an image that kitty reads from a temporary file and deletes afterwards, scaled to
-// fill columns x rows cells. The file holds a PNG, or raw RGBA pixels when rgba gives their
-// size. kitty only deletes files whose path contains "tty-graphics-protocol". C=1 keeps
-// the cursor still.
+// fill columns x rows cells. The file holds raw RGBA pixels of the size rgba gives. kitty
+// only deletes files whose path contains "tty-graphics-protocol". C=1 keeps the cursor
+// still.
 export function placeFile(
   id: number,
   path: string,
   columns: number,
   rows: number,
-  rgba?: { width: number; height: number },
+  rgba: { width: number; height: number },
   z = 0,
 ): string {
-  const format = rgba ? `f=32,s=${rgba.width},v=${rgba.height}` : "f=100";
   return graphics(
-    `a=T,${format},t=t,i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
+    `a=T,f=32,s=${rgba.width},v=${rgba.height},t=t,i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
     Buffer.from(path).toString("base64"),
   );
 }
@@ -37,10 +36,6 @@ export function editFile(
     `a=f,r=1,f=32,X=1,t=t,i=${id},x=${rect.x},y=${rect.y},s=${rect.width},v=${rect.height},q=2`,
     Buffer.from(path).toString("base64"),
   );
-}
-
-export function deleteImage(id: number): string {
-  return graphics(`a=d,d=I,i=${id},q=2`);
 }
 
 export function deleteAllImages(): string {

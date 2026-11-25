@@ -16,7 +16,7 @@ describe("keys", () => {
     expect(event).toMatchObject({ key: "a", text: "A", mods: { shift: true } });
   });
 
-  it("names functional keys the way Playwright does", () => {
+  it("names functional keys the way a browser's KeyboardEvent.key does", () => {
     const keys = parse("\x1b[13u\x1b[27u\x1b[127u\x1b[1;1D\x1b[3~\x1b[57441u").map((e) =>
       e.kind === "key" ? e.key : e.kind,
     );
@@ -38,7 +38,7 @@ describe("mouse", () => {
   it("reads SGR pixel coordinates starting at zero", () => {
     expect(parse("\x1b[<0;401;301M\x1b[<32;600;420M\x1b[<0;600;420m")).toEqual([
       { kind: "mouse", action: "down", button: "left", x: 400, y: 300, mods: expect.any(Object) },
-      { kind: "mouse", action: "move", drag: true, x: 599, y: 419, mods: expect.any(Object) },
+      { kind: "mouse", action: "move", x: 599, y: 419, mods: expect.any(Object) },
       { kind: "mouse", action: "up", button: "left", x: 599, y: 419, mods: expect.any(Object) },
     ]);
   });
@@ -99,17 +99,10 @@ describe("event queue", () => {
 });
 
 describe("dragging", () => {
-  it("keeps every point of a drag, so a freehand stroke keeps its corners", () => {
-    const queue = parse("\x1b[<32;1;1M\x1b[<32;2;9M\x1b[<32;3;1M");
-    const taken = [];
-    for (let event = takeNext(queue); event; event = takeNext(queue)) taken.push(event);
-    expect(taken).toHaveLength(3);
-  });
-
-  it("keeps only the latest drag point for an editor that asks for it", () => {
+  it("keeps only the latest of several waiting moves", () => {
     const queue = parse("\x1b[<32;1;1M\x1b[<32;2;9M\x1b[<0;3;1m\x1b[<32;4;1M");
     const taken = [];
-    for (let event = takeNext(queue, true); event; event = takeNext(queue, true)) taken.push(event);
+    for (let event = takeNext(queue); event; event = takeNext(queue)) taken.push(event);
     expect(taken.map((e) => (e.kind === "mouse" ? `${e.action}@${e.x}` : e.kind))).toEqual([
       "move@1",
       "up@2",

@@ -10,7 +10,7 @@ description: Rules for changing this repository - what a finished change looks l
 
 ## How the pieces fit
 
-[docs/architecture.md](../../../docs/architecture.md) explains the three layers: the kitty terminal, the Node CLI in `src/`, and the Excalidraw page in `web/` that a headless Chrome runs on 127.0.0.1. Read it before you touch input handling, frame capture, or saving.
+[docs/architecture.md](../../../docs/architecture.md) explains the three layers: the kitty terminal, the Node CLI in `src/`, and the Excalidraw page in `web/` that the CLI runs in a jsdom window. Read it before you touch input handling, frames, Excalidraw's controls, or saving.
 
 ## Done means
 
@@ -47,7 +47,7 @@ What stops readers most often:
 - References only you can find: local file names, run IDs, private version names, scripts or data that are not in the repository. Use a commit hash or a path in the repository, or commit the data.
 - Words the reader does not know. Use the names in the glossary of `docs/architecture.md`, and add a new term there in the same pull request.
 - A tone like a rule list. Review comments are a conversation between teammates: suggest, do not order. Name the subject instead of "it". Put thanks first ("Thanks for fixing ..."), and delete sentences that only sound friendly without telling the reader anything.
-- Ordering described only in prose. When two actors are involved (the terminal and Chrome, two async callbacks), draw a timeline in a code block.
+- Ordering described only in prose. When two actors are involved (the terminal and the editor, two async callbacks), draw a timeline in a code block.
 
 ## Ask the user first
 

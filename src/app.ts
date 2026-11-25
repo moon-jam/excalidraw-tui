@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { ChromeEditor, type Editor, type Viewport } from "./editor.ts";
+import { Editor, type Viewport } from "./editor.ts";
 import { type InputEvent, isShortcut, takeNext } from "./input.ts";
-import { NativeEditor } from "./native.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
 
-export type AppOptions = { webDir: string; browser?: string; scale?: number; native?: boolean };
+export type AppOptions = { webDir: string; scale?: number };
 
 const HELP = "Ctrl+S save  Ctrl+Q quit";
 
@@ -39,7 +38,7 @@ export class Interrupted extends Error {
 export async function run(file: string, options: AppOptions): Promise<void> {
   const scene = existsSync(file) ? readScene(file) : null;
   const terminal = new Terminal();
-  // Signals and a crashed Chrome go through the same cleanup as Ctrl+Q.
+  // Signals go through the same cleanup as Ctrl+Q.
   let abort: (error: Error) => void = () => {};
   const aborted = new Promise<never>((_, reject) => {
     abort = reject;
@@ -58,19 +57,15 @@ export async function run(file: string, options: AppOptions): Promise<void> {
         "This terminal does not support the kitty graphics protocol. Run excalidraw-tui in kitty.",
       );
     }
-    opening = (options.native ? NativeEditor : ChromeEditor).open({
+    opening = Editor.open({
       scene,
       viewport: viewportFor(capabilities, terminal.rows, options.scale),
       webDir: options.webDir,
-      browser: options.browser,
       transparent: true,
       theme: (capabilities.backgroundLuminance ?? 0) < 0.5 ? "dark" : "light",
     });
     const editor = await Promise.race([opening, aborted]);
-    editor.onClipboard?.((text) => terminal.copy(text));
-    editor.onDisconnect(() =>
-      abort(new Error("Chrome closed unexpectedly. Unsaved changes are lost.")),
-    );
+    editor.onClipboard((text) => terminal.copy(text));
     await Promise.race([session(file, terminal, editor, capabilities, options.scale), aborted]);
   } finally {
     terminal.leave();
@@ -131,7 +126,7 @@ async function session(
       }
       await editor.input(event);
       // kitty draws an input method's preedit at the cursor, so keep it under the text caret.
-      const caret = editor.caret?.();
+      const caret = editor.caret();
       const cell = capabilities.cell;
       terminal.imeAt(
         caret && cell
@@ -153,7 +148,7 @@ async function session(
     const pending: InputEvent[] = [];
     // Runs on the queue, so only one drain runs at a time; later drains find it empty.
     const drain = async () => {
-      const next = () => takeNext(pending, editor.latestDrag);
+      const next = () => takeNext(pending);
       for (let event = next(); event; event = next()) await handle(event);
     };
     terminal.onEvent((event) => {

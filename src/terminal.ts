@@ -6,7 +6,6 @@ import { type InputEvent, InputParser, type Report } from "./input.ts";
 import {
   copyToClipboard,
   deleteAllImages,
-  deleteImage,
   ENTER,
   editFile,
   LEAVE,
@@ -30,7 +29,6 @@ export class Terminal {
   private reports: Report[] = [];
   private onReport?: () => void;
   private listener?: (event: InputEvent) => void;
-  private frame = 0;
   private written = 0;
   private ime?: { row: number; column: number };
   private active = false;
@@ -97,29 +95,11 @@ export class Terminal {
     return capabilities;
   }
 
-  // Place the new frame first, then delete the previous one, so the screen never blanks.
-  draw(frame: Frame): void {
-    if (!this.active) return;
-    if (frame.format === "rgba") {
-      this.drawRaw(frame);
-      return;
-    }
-    const previous = this.frame;
-    this.frame = previous === 1 ? 2 : 1;
-    const path = join(
-      tmpdir(),
-      `tty-graphics-protocol-excalidraw-tui-${process.pid}-${this.frame}.${frame.format}`,
-    );
-    writeFileSync(path, frame.data);
-    const remove = previous ? deleteImage(previous) : "";
-    const image = placeFile(this.frame, path, this.columns, this.rows - 1);
-    this.output.write(moveTo(1, 1) + image + remove);
-  }
-
   // The drawing is image 1 and the controls image 2 above it. A frame with a rect overwrites
   // that part of the image kitty has. Each write gets its own file, since kitty reads and
   // deletes it later than the next frame may be written.
-  private drawRaw(frame: Extract<Frame, { format: "rgba" }>): void {
+  draw(frame: Frame): void {
+    if (!this.active) return;
     const id = frame.layer === "scene" ? 1 : 2;
     this.written += 1;
     const path = join(
@@ -158,7 +138,6 @@ export class Terminal {
   // Clear the text and every image, before the editor redraws everything at a new size.
   clear(): void {
     if (!this.active) return;
-    this.frame = 0;
     this.output.write(`${deleteAllImages()}\x1b[2J`);
   }
 

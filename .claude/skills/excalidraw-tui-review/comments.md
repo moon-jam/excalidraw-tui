@@ -7,7 +7,7 @@ The review's `register` lens finds problems with these rules. Authors use them o
 Delete by default. Only these five kinds stay:
 
 1. License notices.
-2. Behavior forced by an external system that the code cannot show. External systems are things we cannot change: kitty, Chrome, Playwright, Excalidraw, the terminal protocols. For example, "screencast frames come at CSS pixel size, so capture each repaint with a screenshot".
+2. Behavior forced by an external system that the code cannot show. External systems are things we cannot change: kitty, jsdom, @napi-rs/canvas, Excalidraw, the terminal protocols. For example, "jsdom has no layout, so every element reports the viewport's size".
 3. Docstrings on public interfaces, saying what callers can rely on.
 4. Markers a tool requires.
 5. A link to the source of a constraint the code cannot express, such as a protocol spec section.

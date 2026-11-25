@@ -27,7 +27,7 @@ describe("the cursor, where kitty draws an input method's preedit", () => {
     terminal.status("drawing.excalidraw");
     expect(written.at(-1)?.endsWith("\x1b[5;7H")).toBe(true);
     const frame = { layer: "scene" as const, width: 2, height: 1, data: Buffer.alloc(8) };
-    terminal.draw({ format: "rgba", ...frame });
+    terminal.draw(frame);
     expect(written.at(-1)?.endsWith("\x1b[5;7H")).toBe(true);
     // Without text being edited, it waits on the status line.
     terminal.imeAt(undefined);
@@ -39,8 +39,8 @@ describe("the cursor, where kitty draws an input method's preedit", () => {
   it("puts the images under the text, so kitty's preedit shows above them", () => {
     const { terminal, written } = fake();
     const frame = { width: 2, height: 1, data: Buffer.alloc(8) };
-    terminal.draw({ format: "rgba", layer: "scene", ...frame });
-    terminal.draw({ format: "rgba", layer: "controls", ...frame });
+    terminal.draw({ layer: "scene", ...frame });
+    terminal.draw({ layer: "controls", ...frame });
     expect(written.join("")).toMatch(/a=T,[^;]*i=1,[^;]*z=-2,/);
     expect(written.join("")).toMatch(/a=T,[^;]*i=2,[^;]*z=-1,/);
     terminal.leave();

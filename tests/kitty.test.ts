@@ -4,9 +4,9 @@ import { editFile, placeFile } from "../src/kitty.ts";
 
 describe("graphics protocol", () => {
   it("sends the temporary file path base64 encoded", () => {
-    const path = "/tmp/tty-graphics-protocol-x.png";
-    expect(placeFile(2, path, 80, 23)).toBe(
-      `\x1b_Ga=T,f=100,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(path).toString("base64")}\x1b\\`,
+    const path = "/tmp/tty-graphics-protocol-x.rgba";
+    expect(placeFile(2, path, 80, 23, { width: 8, height: 6 })).toBe(
+      `\x1b_Ga=T,f=32,s=8,v=6,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(path).toString("base64")}\x1b\\`,
     );
   });
 

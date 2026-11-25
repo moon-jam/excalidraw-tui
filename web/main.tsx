@@ -1,10 +1,10 @@
 import { Excalidraw, exportToBlob, getSceneVersion, serializeAsJSON } from "@excalidraw/excalidraw";
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import "@excalidraw/excalidraw/index.css";
 import { createRoot } from "react-dom/client";
 
-// The page the CLI drives. Everything the Node side needs goes through window.tui.
+// The page src/editor.ts runs in a jsdom window. Everything the Node side needs goes through
+// window.tui.
 type View = { transparent: boolean; theme: "light" | "dark" };
 type SceneData = { appState?: Partial<AppState> } & Record<string, unknown>;
 
@@ -19,8 +19,8 @@ declare global {
 type Bridge = {
   serialize(): string;
   version(): number;
-  exportPng(scale: number): Promise<string>;
-  // For the --native editor's text caret: the text element being edited, and the view.
+  exportPng(scale: number): Promise<Uint8Array>;
+  // For the text caret, which src/editor.ts draws: the text element being edited, and the view.
   editingText(): EditingText | null;
 };
 export type EditingText = {
@@ -72,10 +72,7 @@ function bridge(api: ExcalidrawImperativeAPI): Bridge {
           scale,
         }),
       });
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      let binary = "";
-      for (const byte of bytes) binary += String.fromCharCode(byte);
-      return btoa(binary);
+      return new Uint8Array(await blob.arrayBuffer());
     },
   };
 }
@@ -88,20 +85,6 @@ const initialData = {
   },
   scrollToContent: scene !== null,
 };
-
-// The toolbar labels each tool with its number shortcut. Show the letter instead (R for
-// rectangle, T for text), which the button already lists first in aria-keyshortcuts.
-function showLetterShortcuts(): void {
-  for (const tool of document.querySelectorAll('[data-testid^="toolbar-"][aria-keyshortcuts]')) {
-    const letter = tool.getAttribute("aria-keyshortcuts")?.split(" ")[0] ?? "";
-    const badge = tool.closest("label")?.querySelector(".ToolIcon__keybinding");
-    if (badge && /^[A-Z]$/.test(letter) && badge.textContent !== letter) badge.textContent = letter;
-  }
-}
-new MutationObserver(showLetterShortcuts).observe(document.body, {
-  childList: true,
-  subtree: true,
-});
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");

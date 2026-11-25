@@ -2,14 +2,13 @@ import type { Frame } from "../src/editor.ts";
 
 type Image = { data: Buffer; width: number; height: number };
 
-// What kitty shows from the raw frames the native editor sends: the drawing with every partial
+// What kitty shows from the raw frames the editor sends: the drawing with every partial
 // update applied, and the controls drawn over it.
 export class Screen {
   private scene?: Image;
   private controls?: Image;
 
   apply(frame: Frame): void {
-    if (frame.format !== "rgba") throw new Error("expected a raw frame");
     const { width, height, rect } = frame;
     if (!rect) {
       this[frame.layer] = { data: Buffer.from(frame.data), width, height };
@@ -46,6 +45,6 @@ export class Screen {
         out[at + 3] = Math.round(alpha * 255);
       }
     }
-    return { format: "rgba", layer: "scene", data: out, width, height };
+    return { layer: "scene", data: out, width, height };
   }
 }

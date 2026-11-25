@@ -2,7 +2,9 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) terminal, with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Menu items that open a file dialog or download a file do nothing; save with Ctrl+S and export with `export` instead. The editor runs in a headless Chrome on 127.0.0.1 and nothing leaves your machine.
+Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) terminal, with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
+
+excalidraw-tui is not affiliated with or endorsed by Excalidraw.
 
 ![How the terminal, the CLI, and the editor fit together](docs/diagrams/architecture.png)
 
@@ -10,7 +12,6 @@ Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) te
 
 - kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol
 - Node.js 24 or later
-- Google Chrome, or any Chromium-based browser passed with `--browser`. `--native` needs no browser
 
 ## Install
 
@@ -19,37 +20,34 @@ npm install -g github:moon-jam/excalidraw-tui
 excalidraw-tui drawing.excalidraw
 ```
 
-npm builds the CLI while it installs. To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
+npm builds the CLI while it installs. Drawing uses the `@napi-rs/canvas` package, which npm installs with a prebuilt binary for your platform (about 30 MB on macOS, 37 MB on Linux). To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
 
 ## Usage
 
 The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) saves, Ctrl+Q quits; with unsaved changes, press Ctrl+Q twice. Every other key and mouse action goes to Excalidraw, so its own shortcuts work: `r` rectangle, `t` text, `a` arrow, `l` line, double-click a shape to type in it.
 
-| Option           | Meaning                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------- |
-| `--scale N`      | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere                    |
-| `--browser PATH` | A Chromium-based browser to use instead of Google Chrome. Also read from `EXCALIDRAW_TUI_BROWSER` |
-| `--native`       | Run Excalidraw inside excalidraw-tui instead of Chrome. See below                                 |
+- Excalidraw's controls are drawn in the terminal as on excalidraw.com: the toolbar with each tool's letter shortcut (`V` select, `R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `E` eraser, `H` hand, and the tool lock), the properties panel for the selected shapes or the active tool with its color, arrowhead, and font pickers, the zoom and undo buttons, and the context menu on a right-click.
+- Text: type in any language. Chinese, Japanese, and Korean text from an input method goes in as in a browser, and Excalidraw's hand-drawn font writes it with its Xiaolai font, as on excalidraw.com. Pastes go into the text being edited, or become a new text element.
+- Copy in the context menu also puts the shapes on the system clipboard, so they paste into excalidraw.com, and shapes copied on excalidraw.com paste here.
+  | Option      | Meaning                                                                        |
+  | ----------- | ------------------------------------------------------------------------------ |
+  | `--scale N` | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere |
 
-Export a drawing to PNG without opening the editor. Export runs Excalidraw's own export inside excalidraw-tui, as `--native` does, so it needs no browser and writes the same bytes each time:
+Export a drawing to PNG without opening the editor. Export runs Excalidraw's own export and writes the same bytes each time:
 
 ```bash
 excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 ```
 
-## Without a browser: `--native`
+## Limitations and known issues
 
-`excalidraw-tui --native drawing.excalidraw` runs the same Excalidraw editor inside excalidraw-tui's own Node process, so it needs no Chrome, starts faster, and shows every frame at the screen's full resolution. It is new and does less than the Chrome editor:
-
-- Works: drawing rectangles, diamonds, ellipses, arrows, lines, and freehand strokes; typing text, including labels in shapes after a double-click, Chinese and other text from an input method, and pastes; selecting, moving, resizing, and deleting; panning with the wheel, Space and drag, or the hand tool; zooming with Ctrl and the wheel; undo and redo; saving with Ctrl+S. Text already in a drawing is shown.
-- Excalidraw's controls are drawn in the terminal as on excalidraw.com: the toolbar with each tool's letter shortcut (`V` select, `R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `E` eraser, `H` hand, and the tool lock), the properties panel for the selected shapes or the active tool with its color, arrowhead, and font pickers, the zoom and undo buttons, and the context menu on a right-click. Copy in the context menu also puts the shapes on the system clipboard, so they paste into excalidraw.com.
-- Left out: the main menu, the library, inserting images, and the "More tools" menu.
-
-`--native` draws with the `@napi-rs/canvas` package, which npm installs with a prebuilt binary for your platform.
+- Left out: the main menu, the library, inserting images, and the "More tools" menu, which need dialogs or files.
+- Pinch-to-zoom on a trackpad does nothing: macOS does not pass pinch gestures to programs in a terminal, so kitty has nothing to send. Zoom with Ctrl and the wheel, or with the zoom buttons.
+- With an input method such as Zhuyin on, the input method also takes the keys you press for tools and shortcuts, so kitty sends excalidraw-tui only their release; excalidraw-tui acts on the release, so the tool or shortcut still works. The key may stay in the input method's composition, which kitty shows at the cursor, until you clear it with Escape or Backspace: the input method runs in the system, where excalidraw-tui cannot reach it.
 
 ## How it works
 
-[docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Chrome, and back as a frame, and explains how `--native` runs Excalidraw without Chrome.
+[docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Excalidraw running in a jsdom window, and back as a frame. [docs/parity.md](docs/parity.md) records the pixel-by-pixel comparison with Chrome made before excalidraw-tui stopped using a browser.
 
 ## Contributing
 

@@ -7,10 +7,10 @@ export type Button = "left" | "middle" | "right";
 
 export type InputEvent =
   | { kind: "mouse"; action: "down" | "up"; button: Button; x: number; y: number; mods: Mods }
-  // drag: a button is held, so every point counts (a freehand stroke bends at each one).
-  | { kind: "mouse"; action: "move"; drag: boolean; x: number; y: number; mods: Mods }
+  | { kind: "mouse"; action: "move"; x: number; y: number; mods: Mods }
   | { kind: "wheel"; dx: number; dy: number; x: number; y: number; mods: Mods }
-  // key is a Playwright key name: "a", "Enter", "ArrowLeft", "Shift", ...
+  // key names the key as a browser's KeyboardEvent.key does, unshifted: "a", "Enter",
+  // "ArrowLeft", "Shift", ...
   // swallowed: a release whose press never came, because an input method took the press.
   | {
       kind: "key";
@@ -213,7 +213,7 @@ function parseMouse(params: string, pressed: boolean): InputEvent | undefined {
       mods,
     };
   }
-  if (b & 32) return { kind: "mouse", action: "move", drag: (b & 3) !== 3, x: px, y: py, mods };
+  if (b & 32) return { kind: "mouse", action: "move", x: px, y: py, mods };
   const button = (["left", "middle", "right"] as const)[b & 3];
   // Button 3 without motion is a release whose button the terminal did not track.
   if (!button) return { kind: "mouse", action: "up", button: "left", x: px, y: py, mods };
@@ -332,13 +332,13 @@ export function countPress(
   return { button: event.button, x: event.x, y: event.y, at, count: repeated ? last.count + 1 : 1 };
 }
 
-// The terminal reports every pixel of mouse motion and each move takes the editor about
-// a frame, so a hover move followed by another is stale. Drag moves all count, since a
-// freehand stroke bends at each one, unless latestDrag says the editor only needs a drag's
-// latest position. Take the next event worth sending.
-export function takeNext(queue: InputEvent[], latestDrag = false): InputEvent | undefined {
+// The terminal reports every pixel of mouse motion and each move takes the editor about a
+// frame, so a move followed by another is stale. Excalidraw itself handles only the latest
+// drag move in each animation frame, so a freehand stroke loses no more points than in a
+// browser. Take the next event worth sending.
+export function takeNext(queue: InputEvent[]): InputEvent | undefined {
   const stale = (event: InputEvent | undefined) =>
-    event?.kind === "mouse" && event.action === "move" && (latestDrag || !event.drag);
+    event?.kind === "mouse" && event.action === "move";
   let event = queue.shift();
   while (stale(event) && stale(queue[0])) event = queue.shift();
   return event;
