@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -115,6 +115,12 @@ describe("editor", () => {
         Object.assign(document.createElement("script"), { src: url }),
         Object.assign(document.createElement("iframe"), { src: url }),
       );
+      const image = new window.Image();
+      const failed = new Promise((resolve) => {
+        image.onerror = resolve;
+      });
+      image.src = url;
+      await failed;
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(requests).toBe(0);
     } finally {
@@ -308,6 +314,57 @@ describe("export", () => {
     const context = createCanvas(image.width, image.height).getContext("2d");
     context.drawImage(image, 0, 0);
     expect([...context.getImageData(0, 0, 1, 1).data]).toEqual([255, 255, 255, 255]);
+  });
+
+  it("draws a drawing's images from data URLs and never reads a path a drawing names", async () => {
+    const { loadImage, createCanvas } = await import("@napi-rs/canvas");
+    const red = createCanvas(8, 8);
+    const redContext = red.getContext("2d");
+    redContext.fillStyle = "#ff0000";
+    redContext.fillRect(0, 0, 8, 8);
+    const box = readScene("tests/fixtures/one-box.excalidraw").elements[0] as object;
+    const image = (id: string, x: number) => ({
+      ...box,
+      id,
+      type: "image",
+      x,
+      y: 0,
+      width: 100,
+      height: 100,
+      fileId: id,
+      status: "saved",
+      scale: [1, 1],
+    });
+    const file = (id: string, dataURL: string) => ({
+      id,
+      mimeType: "image/png",
+      dataURL,
+      created: 1,
+    });
+    const dir = mkdtempSync(join(tmpdir(), "export-"));
+    const pathImage = join(dir, "secret.png");
+    writeFileSync(pathImage, red.toBuffer("image/png"));
+    const input = join(dir, "images.excalidraw");
+    writeScene(
+      input,
+      JSON.stringify({
+        type: "excalidraw",
+        elements: [image("data", 0), image("path", 200)],
+        files: {
+          data: file("data", red.toDataURL("image/png")),
+          path: file("path", pathImage),
+        },
+      }),
+    );
+    const out = join(dir, "images.png");
+    execFileSync("node", ["dist/cli.js", "export", input, "--out", out], { timeout: 20_000 });
+    const png = await loadImage(readFileSync(out));
+    const context = createCanvas(png.width, png.height).getContext("2d");
+    context.drawImage(png, 0, 0);
+    const at = (x: number) => [...context.getImageData(x, 60, 1, 1).data];
+    // Export padding is 10 pixels: the data URL image fills x 10-110, the path one x 210-310.
+    expect(at(60)).toEqual([255, 0, 0, 255]);
+    expect(at(260)).not.toEqual([255, 0, 0, 255]);
   });
 });
 

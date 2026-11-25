@@ -757,7 +757,7 @@ async function openPage(options: EditorOptions): Promise<Page> {
   const composite = window.document.createElement("canvas").getContext("2d");
   if (!composite) throw new Error("@napi-rs/canvas did not create a canvas.");
   const paintListeners: (() => void)[] = [];
-  Object.assign(window, { Path2D: canvas.Path2D });
+  Object.assign(window, { Path2D: canvas.Path2D, Image: dataImage(canvas) });
   watchPaint(window, () => {
     for (const listener of paintListeners) listener();
   });
@@ -922,6 +922,48 @@ function blocked(name: string) {
   return class {
     constructor() {
       throw new Error(`${name} is blocked: the editor does not use the network.`);
+    }
+  };
+}
+
+// The page's Image: jsdom's never loads, so Excalidraw would wait forever for a drawing's
+// images. It decodes only base64 data: URLs, which is how Excalidraw stores images, since
+// napi's Image would also read a file path or URL from a drawing someone sent.
+function dataImage(canvas: typeof import("@napi-rs/canvas")) {
+  const Base = canvas.Image as unknown as new () => { naturalWidth: number };
+  return class extends Base {
+    #src = "";
+    #handlers: { load?: (() => void) | null; error?: ((error: Error) => void) | null } = {};
+    // napi calls handlers it can see synchronously inside the src setter, where reading the
+    // image throws, so it sees none and this class calls them.
+    get onload() {
+      return null;
+    }
+    set onload(handler: (() => void) | null) {
+      this.#handlers.load = handler;
+    }
+    get onerror() {
+      return null;
+    }
+    set onerror(handler: ((error: Error) => void) | null) {
+      this.#handlers.error = handler;
+    }
+    get src() {
+      return this.#src;
+    }
+    set src(value: string) {
+      this.#src = String(value);
+      const header = /^data:[^,]*;base64,/.exec(this.#src);
+      if (header) {
+        try {
+          const bytes = Buffer.from(this.#src.slice(header[0].length), "base64");
+          Reflect.set(Base.prototype, "src", bytes, this);
+        } catch {}
+      }
+      const loaded = header !== null && this.naturalWidth > 0;
+      setTimeout(() =>
+        loaded ? this.#handlers.load?.() : this.#handlers.error?.(new Error("not an image")),
+      );
     }
   };
 }
