@@ -299,7 +299,6 @@ describe("frames for the controls", () => {
       for (const event of new InputParser().feed(bytes)) await view.input(event);
       return frames.map((frame) => `${frame.layer}${frame.rect ? " part" : " whole"}`);
     };
-    // Over the toolbar's rectangle button, then the help dialog scrolled by the wheel.
     expect(await framesFrom("\x1b[<35;536;36M")).toEqual(["controls part"]);
     await framesFrom("\x1b[63;2u\x1b[63;2:3u");
     expect(await framesFrom("\x1b[<65;501;351M")).toEqual(["controls part"]);
@@ -720,13 +719,11 @@ describe("Excalidraw's controls", () => {
     expect(document.querySelector(".HelpDialog")).not.toBeNull();
     const row = [...document.querySelectorAll(".HelpDialog__shortcut")].at(-1);
     if (!row) throw new Error("the help dialog has no shortcuts");
-    // The view is 1000 pixels tall, so the last shortcut starts below it and the wheel brings it up.
     const top = () => internals().overlay.boxOf(row)?.y ?? Number.NaN;
     const before = top();
     expect(before).toBeGreaterThan(1000);
     await drive("\x1b[<65;601;501M".repeat(40));
     expect(top()).toBeLessThan(before);
-    // The dialog's dim background covers the editor; Excalidraw closes the dialog on its click.
     await drive(at(10, 10));
     expect(document.querySelector(".HelpDialog")).toBeNull();
   });

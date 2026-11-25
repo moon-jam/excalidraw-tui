@@ -437,8 +437,6 @@ export class Editor {
     }
   }
 
-  // The drawing changed, or the caret over it moved. The controls repaint on their own when
-  // they look different (Overlay.render).
   private repaintScene(): void {
     this.sceneDirty = true;
     this.queueFlush();

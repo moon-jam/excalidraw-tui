@@ -970,11 +970,8 @@ export class Overlay {
     ];
   }
 
-  // The context menu Excalidraw opens on a right-click: its items in a list next to the click,
-  // moved to fit in the view as Excalidraw's Popover does.
-  // Excalidraw's help dialog, opened with ?: its keyboard shortcuts in three islands, two
-  // columns wide from 1024 pixels as its CSS has it. Its links are left out, since nothing
-  // here opens a browser. Escape or a click on the dim background closes it, in Excalidraw.
+  // Two columns from 1024 pixels wide, as Excalidraw's CSS has it. Its links are left out,
+  // since nothing here opens a browser.
   private helpDialog(document: Document, width: number, height: number): Item[] {
     const dialog = document.querySelector(".HelpDialog");
     const background = dialog?.querySelector(".Modal__background");
@@ -1110,6 +1107,8 @@ export class Overlay {
     ];
   }
 
+  // The context menu Excalidraw opens on a right-click: its items in a list next to the click,
+  // moved to fit in the view as Excalidraw's Popover does.
   private contextMenu(document: Document, width: number, height: number): Item[] {
     const menu = document.querySelector(".context-menu");
     if (!menu) return [];
