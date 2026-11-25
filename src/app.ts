@@ -144,7 +144,7 @@ async function session(
       // Pointer motion and key releases do not change the drawing, so keep the notice.
       const passive =
         (event.kind === "mouse" && event.action === "move") ||
-        (event.kind === "key" && event.action === "up");
+        (event.kind === "key" && event.action === "up" && !event.swallowed);
       if (!passive) {
         notice = "";
         await show();

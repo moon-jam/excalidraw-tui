@@ -157,10 +157,12 @@ describe("input methods", () => {
       text: "",
       mods: expect.any(Object),
     });
+    // The input method swallowed these keys' presses.
+    const swallowed = (key: string) => ({ ...up(key), swallowed: true });
     expect(parse("\x1b[12555;1:3u\x1b[711;1:3u\x1b[32;1:3u")).toEqual([
-      up(String.fromCodePoint(12555)),
-      up(String.fromCodePoint(711)),
-      up("Space"),
+      swallowed(String.fromCodePoint(12555)),
+      swallowed(String.fromCodePoint(711)),
+      swallowed("Space"),
     ]);
     expect(parse("\x1b[13;1:2;20320:22909:19990:30028u\x1b[13;1:3u")).toEqual([
       { kind: "text", text: "你好世界", paste: false },
@@ -178,6 +180,34 @@ describe("input methods", () => {
       "text",
       "text",
     ]);
+  });
+
+  it("marks a release whose press an input method swallowed, as kitty sends it", () => {
+    // Recorded in kitty with flags 31 and macOS Zhuyin on: r gives only its release.
+    expect(parse("\x1b[114;1:3u")).toEqual([
+      { kind: "key", action: "up", key: "r", text: "", mods: expect.any(Object), swallowed: true },
+    ]);
+    // In English mode the press comes first, so the release is an ordinary one.
+    expect(
+      parse("\x1b[114;;114u\x1b[114;1:3u").map((e) => e.kind === "key" && e.swallowed === true),
+    ).toEqual([false, false]);
+    // An input method's commit on Enter is followed by Enter's release, which is not a press.
+    const commit = parse("\x1b[13;1:2;27298:26597:27169:25836u\x1b[13;1:3u");
+    expect(commit).toEqual([
+      { kind: "text", text: String.fromCodePoint(27298, 26597, 27169, 25836), paste: false },
+      { kind: "key", action: "up", key: "Enter", text: "", mods: expect.any(Object) },
+    ]);
+  });
+
+  it("takes Ctrl+S as a shortcut once, whether the input method swallowed the press or not", () => {
+    // Zhuyin on: Ctrl's press, then only the release of s.
+    expect(parse("\x1b[57442;5u\x1b[115;5:3u").filter((e) => isShortcut(e, "s"))).toHaveLength(1);
+    // English: the press of s and its release.
+    expect(
+      parse("\x1b[57442;5u\x1b[115;5u\x1b[115;5:3u").filter((e) => isShortcut(e, "s")),
+    ).toHaveLength(1);
+    // Zhuyin on, Ctrl+Q twice: each release counts, so a second one confirms quitting.
+    expect(parse("\x1b[113;5:3u\x1b[113;5:3u").filter((e) => isShortcut(e, "q"))).toHaveLength(2);
   });
 
   it("keeps a key's own text as a key press: Shift's capitals and symbols, Space, other layouts", () => {

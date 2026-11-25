@@ -734,6 +734,25 @@ describe("text editing", () => {
     expect(view.caret()).toBeUndefined();
   });
 
+  it("acts on a key whose press an input method swallowed, unless text is being edited", async () => {
+    const rectangles = async () =>
+      (
+        JSON.parse(await view.serialize()).elements as { type: string; isDeleted: boolean }[]
+      ).filter((e) => e.type === "rectangle" && !e.isDeleted).length;
+    const before = await rectangles();
+    const textsBefore = (await texts()).length;
+    // While editing, Zhuyin's swallowed r is part of composing: no letter, no tool.
+    await drive(`${esc}${key(116)}${click(600, 150)}\x1b[114;1:3u${esc}`);
+    expect((await texts()).length).toBe(textsBefore);
+    await drive("\x1b[<0;601;101M\x1b[<32;651;121M\x1b[<32;701;141M\x1b[<0;701;141m");
+    expect(await rectangles()).toBe(before);
+    // Without text editing, the same release alone picks the rectangle tool, as r does.
+    await drive(`${esc}\x1b[114;1:3u`);
+    await drive("\x1b[<0;601;101M\x1b[<32;651;121M\x1b[<32;701;141M\x1b[<0;701;141m");
+    expect(await rectangles()).toBe(before + 1);
+    await drive(esc);
+  });
+
   it("pastes into the text being edited, and pastes a new text element otherwise", async () => {
     await drive(`${key(116)}${click(400, 300)}\x1b[200~pasted\x1b[201~${esc}`);
     expect((await texts()).map((t) => t.text)).toContain("pasted");

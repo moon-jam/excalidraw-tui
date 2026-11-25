@@ -369,6 +369,13 @@ export class NativeEditor implements Editor {
     const { document, KeyboardEvent } = this.window;
     const target = document.activeElement ?? document.body;
     const mods = keyMods(event);
+    if (event.swallowed) {
+      // An input method took the press and kitty sent only the release. While text is edited,
+      // the input method used the key to compose, so drop it. Otherwise, and for Ctrl or Cmd
+      // shortcuts, press the key first, as it was pressed.
+      if (!(mods.ctrl || mods.meta) && this.editable(target)) return;
+      this.key({ ...event, action: "down", text: "", swallowed: undefined });
+    }
     const key = domKey(event);
     const unhandled = target.dispatchEvent(
       new KeyboardEvent(event.action === "down" ? "keydown" : "keyup", {

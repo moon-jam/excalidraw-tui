@@ -11,7 +11,16 @@ export type InputEvent =
   | { kind: "mouse"; action: "move"; drag: boolean; x: number; y: number; mods: Mods }
   | { kind: "wheel"; dx: number; dy: number; x: number; y: number; mods: Mods }
   // key is a Playwright key name: "a", "Enter", "ArrowLeft", "Shift", ...
-  | { kind: "key"; action: "down" | "up"; key: string; text: string; mods: Mods; repeat?: boolean }
+  // swallowed: a release whose press never came, because an input method took the press.
+  | {
+      kind: "key";
+      action: "down" | "up";
+      key: string;
+      text: string;
+      mods: Mods;
+      repeat?: boolean;
+      swallowed?: boolean;
+    }
   // Text that arrives without a key event: a paste (bracketed by the terminal) or an IME commit.
   | { kind: "text"; text: string; paste: boolean }
   | { kind: "report"; report: Report };
@@ -112,10 +121,22 @@ function keyFromCode(code: number): string | undefined {
   return String.fromCodePoint(code);
 }
 
-function keyEvent(key: string, modsField: string | undefined, text = ""): InputEvent | undefined {
+// Keys held down now, by name, to tell a release whose press an input method swallowed.
+type Held = Set<string>;
+
+function keyEvent(
+  key: string,
+  modsField: string | undefined,
+  text = "",
+  held: Held = new Set(),
+): InputEvent | undefined {
   const [modValue, eventType] = (modsField ?? "1").split(":");
   const mods = decodeMods(Number(modValue) || 1);
-  if (eventType === "3") return { kind: "key", action: "up", key, text: "", mods };
+  if (eventType === "3") {
+    if (held.delete(key)) return { kind: "key", action: "up", key, text: "", mods };
+    return { kind: "key", action: "up", key, text: "", mods, swallowed: true };
+  }
+  held.add(key);
   if (eventType === "2") return { kind: "key", action: "down", key, text, mods, repeat: true };
   return { kind: "key", action: "down", key, text, mods };
 }
@@ -127,7 +148,7 @@ function typesItself(key: string, text: string): boolean {
   return text === own || (own !== "" && /^[\x20-\x7e]$/.test(text));
 }
 
-function parseCsi(params: string, final: string): InputEvent | undefined {
+function parseCsi(params: string, final: string, held: Held): InputEvent | undefined {
   if (final === "u") {
     const [codes, modsField, textField] = params.split(";");
     const code = Number((codes ?? "").split(":")[0]);
@@ -139,15 +160,19 @@ function parseCsi(params: string, final: string): InputEvent | undefined {
     const key = keyFromCode(code);
     if (!key) return undefined;
     // An input method commits its text on the key that ends composing, such as Enter or Space
-    // for Zhuyin, so text the key does not type itself is a commit, not a key press.
-    if (text && !typesItself(key, text)) return { kind: "text", text, paste: false };
-    return keyEvent(key, modsField, text);
+    // for Zhuyin, so text the key does not type itself is a commit, not a key press. The key's
+    // release still comes, and is not a swallowed press.
+    if (text && !typesItself(key, text)) {
+      held.add(key);
+      return { kind: "text", text, paste: false };
+    }
+    return keyEvent(key, modsField, text, held);
   }
   if (final === "M" || final === "m") return parseMouse(params, final === "M");
   if (final === "~") {
     const [num, modsField] = params.split(";");
     const key = TILDE_KEYS[Number(num)];
-    return key ? keyEvent(key, modsField) : undefined;
+    return key ? keyEvent(key, modsField, "", held) : undefined;
   }
   if (final === "t") {
     const [kind, height, width] = params.split(";").map(Number);
@@ -157,7 +182,7 @@ function parseCsi(params: string, final: string): InputEvent | undefined {
   }
   if (final === "c" && params.startsWith("?")) return report({ type: "deviceAttributes" });
   const letter = LETTER_KEYS[final];
-  if (letter) return keyEvent(letter, params.split(";")[1]);
+  if (letter) return keyEvent(letter, params.split(";")[1], "", held);
   return undefined;
 }
 
@@ -208,6 +233,7 @@ const PASTE_END = `${ESC}[201~`;
 
 export class InputParser {
   private buffer = "";
+  private held: Held = new Set();
 
   feed(chunk: string): InputEvent[] {
     this.buffer += chunk;
@@ -254,7 +280,7 @@ export class InputParser {
           i += 2;
           continue;
         }
-        const event = parseCsi(match[1] ?? "", match[2] ?? "");
+        const event = parseCsi(match[1] ?? "", match[2] ?? "", this.held);
         if (event) events.push(event);
         i += 2 + match[0].length;
         continue;
@@ -275,11 +301,11 @@ export class InputParser {
   }
 }
 
+// Ctrl or Cmd with key, pressed, or released after an input method swallowed the press.
 export function isShortcut(event: InputEvent, key: string): boolean {
   return (
     event.kind === "key" &&
-    event.action === "down" &&
-    !event.repeat &&
+    ((event.action === "down" && !event.repeat) || event.swallowed === true) &&
     event.key.toLowerCase() === key &&
     (event.mods.ctrl || event.mods.meta)
   );

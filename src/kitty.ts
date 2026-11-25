@@ -58,9 +58,10 @@ export const QUERY = [
   `${ESC}[c`,
 ].join("");
 
-// kitty keyboard flags: 1 disambiguate, 2 report press/repeat/release, 8 report every
-// key as an escape code, 16 include the text a key produces.
-const KEYBOARD_FLAGS = 1 | 2 | 8 | 16;
+// kitty keyboard flags: 1 disambiguate, 2 report press/repeat/release, 4 report alternate
+// keys, 8 report every key as an escape code, 16 include the text a key produces. With 4, a
+// key's release names the plain key (r) even while an input method such as Zhuyin is on.
+const KEYBOARD_FLAGS = 1 | 2 | 4 | 8 | 16;
 
 export const ENTER = [
   `${ESC}[?1049h`, // alternate screen
