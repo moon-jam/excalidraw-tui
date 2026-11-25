@@ -88,7 +88,13 @@ export function moveTo(row: number, column: number): string {
   return `${ESC}[${row};${column}H`;
 }
 
+// Text with its control characters spelled out, such as \x1b, so a file name or an error
+// quoting a drawing cannot send the terminal escape sequences, like OSC 52 to the clipboard.
+export function printable(text: string): string {
+  return text.replace(/\p{Cc}/gu, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+}
+
 export function statusLine(row: number, text: string, width: number): string {
-  const line = ` ${text}`.slice(0, width).padEnd(width);
+  const line = ` ${printable(text)}`.slice(0, width).padEnd(width);
   return `${moveTo(row, 1)}${ESC}[7m${line}${ESC}[0m`;
 }

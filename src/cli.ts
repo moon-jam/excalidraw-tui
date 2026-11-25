@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Interrupted, run } from "./app.ts";
 import { Editor } from "./editor.ts";
+import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
 
 const USAGE = `Usage:
@@ -63,6 +64,6 @@ main(process.argv.slice(2)).catch((error: Error) => {
     process.exitCode = error.signal === "SIGINT" ? 130 : 143;
     return;
   }
-  console.error(error.message);
+  console.error(error.message.split("\n").map(printable).join("\n"));
   process.exitCode = 1;
 });

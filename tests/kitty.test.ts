@@ -1,6 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { viewportFor } from "../src/app.ts";
-import { editFile, placeFile } from "../src/kitty.ts";
+import { editFile, placeFile, statusLine } from "../src/kitty.ts";
 
 describe("graphics protocol", () => {
   it("sends the temporary file path base64 encoded", () => {
@@ -49,5 +53,31 @@ describe("viewport", () => {
 
   it("refuses a terminal that did not report pixel sizes", () => {
     expect(() => viewportFor({ graphics: true }, 40)).toThrow(/pixels/);
+  });
+});
+
+describe("text a drawing or file name controls", () => {
+  const clipboard = "\x1b]52;c;cHduZWQ=\x07";
+
+  it("reaches the status line with its escape sequences spelled out", () => {
+    const line = statusLine(24, `${clipboard}.excalidraw`, 80);
+    expect(line).toContain("\\x1b]52;c;cHduZWQ=\\x07.excalidraw");
+    expect(line.split("\x1b")).toHaveLength(4);
+  });
+
+  it("reaches the terminal from an error quoting a drawing with them spelled out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "escape-"));
+    const drawing = join(dir, "d.excalidraw");
+    writeFileSync(drawing, JSON.stringify({ type: clipboard, elements: [] }));
+    let stderr = "";
+    try {
+      execFileSync("node", ["dist/cli.js", "export", drawing, "--out", join(dir, "d.png")], {
+        stdio: "pipe",
+      });
+    } catch (error) {
+      stderr = String((error as { stderr: Buffer }).stderr);
+    }
+    expect(stderr).toContain("has type \\x1b]52;c;cHduZWQ=\\x07");
+    expect(stderr).not.toContain("\x1b");
   });
 });
