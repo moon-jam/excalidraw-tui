@@ -221,7 +221,7 @@ function parseMouse(params: string, pressed: boolean): InputEvent | undefined {
 }
 
 // The answer to OSC 11 looks like rgb:1e1e/1e1e/2e2e, with 1 to 4 hex digits per channel.
-export function parseLuminance(value: string): number | undefined {
+function parseLuminance(value: string): number | undefined {
   const match = /^rgb:([0-9a-f]+)\/([0-9a-f]+)\/([0-9a-f]+)$/i.exec(value);
   if (!match) return undefined;
   const [r, g, b] = match.slice(1).map((hex) => Number.parseInt(hex, 16) / (16 ** hex.length - 1));

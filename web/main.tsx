@@ -20,7 +20,7 @@ type Bridge = {
   exportPng(scale: number): Promise<Uint8Array>;
   editingText(): EditingText | null;
 };
-export type EditingText = {
+type EditingText = {
   element: ExcalidrawTextElement;
   zoom: number;
   scrollX: number;

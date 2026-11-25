@@ -14,7 +14,7 @@ import { Overlay } from "./ui.ts";
 // out at width * scale by height * scale, matching the terminal's pixels.
 export type Viewport = { width: number; height: number; scale: number };
 
-export type EditorOptions = {
+type EditorOptions = {
   scene: Scene | null;
   viewport: Viewport;
   webDir: string;
@@ -512,7 +512,7 @@ const HUE_180 = [
   [0.426, 1.43, -0.856],
 ] as const;
 const ZEROS = Buffer.alloc(4096);
-export function darken(rgba: Buffer): Buffer {
+function darken(rgba: Buffer): Buffer {
   const pixels = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
   const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
   const [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = HUE_180;

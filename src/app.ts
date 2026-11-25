@@ -5,7 +5,7 @@ import { type InputEvent, isShortcut, takeNext } from "./input.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
 
-export type AppOptions = { webDir: string; scale?: number };
+type AppOptions = { webDir: string; scale?: number };
 
 const HELP = "Ctrl+S save  Ctrl+Q quit";
 

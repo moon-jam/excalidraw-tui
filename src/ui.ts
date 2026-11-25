@@ -9,7 +9,7 @@ import { expandFont, loadGlyphs } from "./fonts.ts";
 // for, so a click on it goes to that element and Excalidraw handles it as in a browser: through
 // its own actions, with undo.
 
-export type Box = { x: number; y: number; width: number; height: number };
+type Box = { x: number; y: number; width: number; height: number };
 type Shadow = { y: number; blur: number; color: string };
 type Icon = { svg: Element; color: string; fill?: string; size: number };
 type Label = { value: string; font: string; color: string; x: number; y: number; align?: "center" };
