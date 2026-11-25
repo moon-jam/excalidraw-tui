@@ -29,6 +29,15 @@ async function send(bytes: string) {
   for (const event of new InputParser().feed(bytes)) await editor.input(event);
 }
 
+// The bytes kitty sends: a key's press and release, a left click, a pointer move, a wheel turn
+// down, and ? (Shift and /).
+const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
+const at = (x: number, y: number, button = 0) =>
+  `\x1b[<${button};${x + 1};${y + 1}M\x1b[<${button};${x + 1};${y + 1}m`;
+const hover = (x: number, y: number) => `\x1b[<35;${x + 1};${y + 1}M`;
+const wheel = (x: number, y: number) => `\x1b[<65;${x + 1};${y + 1}M`;
+const question = "\x1b[63;2u\x1b[63;2:3u";
+
 type Shape = { type: string; x: number; y: number; width: number; height: number };
 const elements = async (): Promise<Shape[]> =>
   (JSON.parse(await editor.serialize()).elements as (Shape & { isDeleted: boolean })[]).filter(
@@ -143,7 +152,6 @@ describe("shapes and gestures", () => {
     (JSON.parse(await view.serialize()).elements as (Shape & { isDeleted: boolean })[])
       .filter((e) => !e.isDeleted)
       .map((e) => `${e.type} ${Math.round(e.x)},${Math.round(e.y)} ${e.width}x${e.height}`);
-  const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
   const esc = key(27);
   const drag = (x0: number, y0: number, x1: number, y1: number) =>
     `\x1b[<0;${x0 + 1};${y0 + 1}M\x1b[<32;${(x0 + x1) / 2 + 1};${(y0 + y1) / 2 + 1}M` +
@@ -211,7 +219,7 @@ describe("frames", () => {
         for (const event of new InputParser().feed(bytes)) await view.input(event);
       };
       // Hovering empty paper draws nothing. A key Excalidraw ignores draws nothing either.
-      await send("\x1b[<35;11;11M\x1b[<35;601;401M\x1b[121u\x1b[121;1:3u");
+      await send(hover(10, 10) + hover(600, 400) + key(121));
       expect(count).toBe(sent);
       await send("\x1b[114u\x1b[114;1:3u\x1b[<0;301;151M\x1b[<32;351;201M");
       expect(count).toBeGreaterThan(sent);
@@ -299,9 +307,9 @@ describe("frames for the controls", () => {
       for (const event of new InputParser().feed(bytes)) await view.input(event);
       return frames.map((frame) => `${frame.layer}${frame.rect ? " part" : " whole"}`);
     };
-    expect(await framesFrom("\x1b[<35;536;36M")).toEqual(["controls part"]);
-    await framesFrom("\x1b[63;2u\x1b[63;2:3u");
-    expect(await framesFrom("\x1b[<65;501;351M")).toEqual(["controls part"]);
+    expect(await framesFrom(hover(535, 35))).toEqual(["controls part"]);
+    await framesFrom(question);
+    expect(await framesFrom(wheel(500, 350))).toEqual(["controls part"]);
     view.close();
   });
 });
@@ -485,15 +493,12 @@ describe("freehand drawing", () => {
 // HTML (a data-testid or title), asks where the frame shows it, and clicks there with the
 // bytes kitty sends, so the click goes through the same hit-testing as a user's.
 describe("Excalidraw's controls", () => {
+  const viewport = { width: 1200, height: 1000, scale: 1 };
   let view: Editor;
   let frame: () => Frame;
   let copied: string[];
   beforeAll(async () => {
-    view = await open(readScene("tests/fixtures/one-box.excalidraw"), {
-      width: 1200,
-      height: 1000,
-      scale: 1,
-    });
+    view = await open(readScene("tests/fixtures/one-box.excalidraw"), viewport);
     frame = await latestFrame(view);
     copied = [];
     view.onClipboard((text) => copied.push(text));
@@ -511,9 +516,6 @@ describe("Excalidraw's controls", () => {
   const drive = async (bytes: string) => {
     for (const event of new InputParser().feed(bytes)) await view.input(event);
   };
-  const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
-  const at = (x: number, y: number, button = 0) =>
-    `\x1b[<${button};${x + 1};${y + 1}M\x1b[<${button};${x + 1};${y + 1}m`;
   const where = (selector: string) => {
     const element = internals().window.document.querySelector(selector);
     if (!element) throw new Error(`Excalidraw has no ${selector}`);
@@ -715,14 +717,14 @@ describe("Excalidraw's controls", () => {
 
   it("shows Excalidraw's help on ?, scrolls it, and closes it on a click beside it", async () => {
     const document = internals().window.document;
-    await drive("\x1b[63;2u\x1b[63;2:3u");
+    await drive(question);
     expect(document.querySelector(".HelpDialog")).not.toBeNull();
     const row = [...document.querySelectorAll(".HelpDialog__shortcut")].at(-1);
     if (!row) throw new Error("the help dialog has no shortcuts");
     const top = () => internals().overlay.boxOf(row)?.y ?? Number.NaN;
     const before = top();
-    expect(before).toBeGreaterThan(1000);
-    await drive("\x1b[<65;601;501M".repeat(40));
+    expect(before).toBeGreaterThan(viewport.height);
+    await drive(wheel(600, 500).repeat(40));
     expect(top()).toBeLessThan(before);
     await drive(at(10, 10));
     expect(document.querySelector(".HelpDialog")).toBeNull();
@@ -774,7 +776,7 @@ describe("the clipboard", () => {
       );
       expect(JSON.parse(copied.at(-1) ?? "{}").type).toBe("excalidraw/clipboard");
       // The same text pasted through the terminal, as from excalidraw.com, adds the box.
-      await drive(to, `\x1b[<35;501;351M\x1b[200~${copied.at(-1)}\x1b[201~`);
+      await drive(to, `${hover(500, 350)}\x1b[200~${copied.at(-1)}\x1b[201~`);
       const pasted = JSON.parse(await to.serialize()).elements as { type: string }[];
       expect(pasted.map((e) => e.type)).toEqual(["rectangle"]);
     } finally {
@@ -826,9 +828,7 @@ describe("text editing", () => {
   const drive = async (bytes: string) => {
     for (const event of new InputParser().feed(bytes)) await view.input(event);
   };
-  const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
   const typed = (text: string) => [...text].map((c) => key(c.codePointAt(0) ?? 0)).join("");
-  const click = (x: number, y: number) => `\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`;
   const texts = async () =>
     (
       JSON.parse(await view.serialize()).elements as {
@@ -846,7 +846,7 @@ describe("text editing", () => {
     // t, a click, Shift+h, i, Space, then 中文 committed by an input method, which kitty
     // reports as text with key code 0.
     await drive(
-      `${key(116)}${click(400, 100)}\x1b[57441;2u\x1b[104;2;72u\x1b[104;2:3u\x1b[57441;1:3u`,
+      `${key(116)}${at(400, 100)}\x1b[57441;2u\x1b[104;2;72u\x1b[104;2:3u\x1b[57441;1:3u`,
     );
     await drive(`${typed("i ")}\x1b[0;;20013:25991u`);
     // Both the Latin letters and the Chinese characters are on screen before editing ends.
@@ -858,7 +858,7 @@ describe("text editing", () => {
 
   it("edits with Backspace, the arrows, Shift to select, End, and Enter", async () => {
     const commandEnter = `\x1b[13;${process.platform === "darwin" ? 9 : 5}u`;
-    await drive(`${key(116)}${click(400, 200)}${typed("abcd")}${key(127)}`);
+    await drive(`${key(116)}${at(400, 200)}${typed("abcd")}${key(127)}`);
     // Left twice, then Shift+Right selects "b", and X replaces it.
     await drive("\x1b[D\x1b[D\x1b[1;2C");
     await drive(`${typed("X")}\x1b[F${key(13)}${typed("2")}${commandEnter}`);
@@ -869,7 +869,7 @@ describe("text editing", () => {
     await drive(
       `${esc}${key(114)}\x1b[<0;601;101M\x1b[<32;701;151M\x1b[<32;801;201M\x1b[<0;801;201m`,
     );
-    await drive(`${esc}${click(700, 150)}${click(700, 150)}${typed("ok")}${esc}`);
+    await drive(`${esc}${at(700, 150)}${at(700, 150)}${typed("ok")}${esc}`);
     const shapes = JSON.parse(await view.serialize()).elements as { type: string; id: string }[];
     const box = shapes.find((e) => e.type === "rectangle");
     expect((await texts()).find((t) => t.text === "ok")?.containerId).toBe(box?.id);
@@ -877,13 +877,13 @@ describe("text editing", () => {
 
   it("types what an input method commits on Enter, not a new line", async () => {
     // As kitty sends a Zhuyin commit: key releases while composing, then Enter with the text.
-    await drive(`${key(116)}${click(600, 250)}\x1b[12555;1:3u\x1b[711;1:3u\x1b[32;1:3u`);
+    await drive(`${key(116)}${at(600, 250)}\x1b[12555;1:3u\x1b[711;1:3u\x1b[32;1:3u`);
     await drive(`\x1b[13;1:2;20320:22909:19990:30028u\x1b[13;1:3u${esc}`);
     expect((await texts()).map((t) => t.text)).toContain("你好世界");
   });
 
   it("says where the caret is while editing, for kitty's input method preedit", async () => {
-    await drive(`${key(116)}${click(600, 400)}${typed("Hi")}`);
+    await drive(`${key(116)}${at(600, 400)}${typed("Hi")}`);
     const caret = view.caret();
     // Right of the click, after "Hi", within the line's height (the view is at scale 1).
     expect(caret?.x).toBeGreaterThan(605);
@@ -902,7 +902,7 @@ describe("text editing", () => {
     const before = await rectangles();
     const textsBefore = (await texts()).length;
     // While editing, Zhuyin's swallowed r is part of composing: no letter, no tool.
-    await drive(`${esc}${key(116)}${click(600, 150)}\x1b[114;1:3u${esc}`);
+    await drive(`${esc}${key(116)}${at(600, 150)}\x1b[114;1:3u${esc}`);
     expect((await texts()).length).toBe(textsBefore);
     await drive("\x1b[<0;601;101M\x1b[<32;651;121M\x1b[<32;701;141M\x1b[<0;701;141m");
     expect(await rectangles()).toBe(before);
@@ -915,17 +915,17 @@ describe("text editing", () => {
 
   it("types keys the US layout does not have, and Shift's capitals and symbols", async () => {
     // 中 as a key event of its own, as kitty sends a key from another layout.
-    await drive(`${key(116)}${click(600, 250)}${typed("hi")}\x1b[20013u\x1b[20013;1:3u${esc}`);
+    await drive(`${key(116)}${at(600, 250)}${typed("hi")}\x1b[20013u\x1b[20013;1:3u${esc}`);
     // Shift+a gives "A" and Shift+1 gives "!", which kitty reports as the key plus its text.
-    await drive(`${key(116)}${click(600, 330)}\x1b[57441;2u\x1b[97;2;65u\x1b[97;2:3u`);
+    await drive(`${key(116)}${at(600, 330)}\x1b[57441;2u\x1b[97;2;65u\x1b[97;2:3u`);
     await drive(`\x1b[49;2;33u\x1b[49;2:3u\x1b[57441;1:3u${typed("b")}${esc}`);
     expect((await texts()).map((t) => t.text)).toEqual(expect.arrayContaining(["hi中", "A!b"]));
   });
 
   it("pastes into the text being edited, and pastes a new text element otherwise", async () => {
-    await drive(`${key(116)}${click(400, 300)}\x1b[200~pasted\x1b[201~${esc}`);
+    await drive(`${key(116)}${at(400, 300)}\x1b[200~pasted\x1b[201~${esc}`);
     expect((await texts()).map((t) => t.text)).toContain("pasted");
-    await drive(`${esc}\x1b[<35;701;331M\x1b[200~free text\x1b[201~`);
+    await drive(`${esc}${hover(700, 330)}\x1b[200~free text\x1b[201~`);
     expect((await texts()).map((t) => t.text)).toContain("free text");
   });
 });
