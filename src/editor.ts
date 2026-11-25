@@ -298,7 +298,11 @@ export class Editor {
     const over = backdrop ?? this.overlay.elementAt(at.x, at.y) ?? canvas;
     const target = this.pressed ?? over;
     const pointer = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+    const slop = 5 * this.size.scale;
     if (event.action === "move") {
+      // As in a browser, moving away, as a drag does, makes the next press a first click.
+      const { x, y } = this.lastPress;
+      if (Math.abs(event.x - x) > slop || Math.abs(event.y - y) > slop) this.lastPress.count = 0;
       if (this.overlay.hover(at.x, at.y)) this.repaint();
       const init = { ...this.pointer(event), ...pointer, pressure: this.buttons ? 0.5 : 0 };
       target.dispatchEvent(new PointerEvent("pointermove", init));
@@ -308,7 +312,7 @@ export class Editor {
     }
     const { button, bit } = BUTTONS[event.button];
     if (event.action === "down") {
-      this.lastPress = countPress(this.lastPress, event, Date.now(), 5 * this.size.scale);
+      this.lastPress = countPress(this.lastPress, event, Date.now(), slop);
       this.buttons |= bit;
       this.pressed = target;
     } else {

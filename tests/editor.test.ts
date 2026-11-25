@@ -548,6 +548,22 @@ describe("Excalidraw's controls", () => {
     await drive(esc + esc);
   });
 
+  it("takes a click right after drawing as a first click, not a double-click", async () => {
+    await click('[data-testid="toolbar-rectangle"]');
+    await drive(
+      `\x1b[<0;801;651M\x1b[<32;851;701M\x1b[<32;901;751M\x1b[<0;901;751m${at(800, 650)}`,
+    );
+    expect(internals().window.tui?.editingText()).toBeNull();
+    expect((await saved()).map((e) => e.type)).not.toContain("text");
+    await drive(esc);
+  });
+
+  it("writes on a shape from a double-click", async () => {
+    await drive(esc + at(600, 500) + at(600, 500));
+    expect(internals().window.tui?.editingText()?.element.containerId).toBeTruthy();
+    await drive(esc + esc);
+  });
+
   it("keeps the tool after drawing when the lock is on", async () => {
     await click('[data-testid="toolbar-lock"]');
     await drive(key(114));
