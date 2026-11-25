@@ -1,7 +1,5 @@
 # excalidraw-tui
 
-English | [繁體中文](README.zh-TW.md)
-
 Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) terminal, with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
 
 excalidraw-tui is not affiliated with or endorsed by Excalidraw.
@@ -10,7 +8,7 @@ excalidraw-tui is not affiliated with or endorsed by Excalidraw.
 
 ## Why
 
-You could open excalidraw.com, run it on localhost, or squint at it through a terminal browser like [Carbonyl](https://github.com/fathyb/carbonyl). But the real Excalidraw in your terminal, with no browser at all, is cool, and it is fast. While you drag, it sends kitty up to about 115 frames a second, and it opens in about a second.
+You could open excalidraw.com, run it on localhost, or squint at it through a terminal browser like [Carbonyl](https://github.com/fathyb/carbonyl). But the real Excalidraw in your terminal, with no browser at all, is so cool. It is smooth and light: it updates at over 100 fps, opens in about a second, and takes about 70 MB installed.
 
 ## Requirements
 
@@ -82,8 +80,6 @@ excalidraw-tui first ran Excalidraw in headless Chrome and showed screenshots of
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commit messages, pull requests, and the checks. Run `scripts/check.sh main` before opening a pull request; it runs the same checks as CI.
-
-`README.md` and `README.zh-TW.md` say the same thing in English and Traditional Chinese. Change both in the same pull request; `scripts/check.sh` fails when only one changes. If you do not read Chinese, write the Chinese with an AI translation and say so in the pull request; a reviewer checks it.
 
 Coding agents read the skills in `.claude/skills/`: `excalidraw-tui-conventions` for repository rules, `excalidraw-tui-contribute` for pull requests, and `excalidraw-tui-review` for reviews.
 

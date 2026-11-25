@@ -1,7 +1,7 @@
 ---
 
 name: excalidraw-tui-conventions
-description: Rules for changing this repository - what a finished change looks like, which checks to run, how to keep diagrams and READMEs in sync, how to write for teammates, and which actions need the user's approval. Use when editing code in this repository, committing, or deciding whether a change is done.
+description: Rules for changing this repository - what a finished change looks like, which checks to run, how to keep diagrams in sync, how to write for teammates, and which actions need the user's approval. Use when editing code in this repository, committing, or deciding whether a change is done.
 ---
 
 # excalidraw-tui conventions
@@ -19,8 +19,7 @@ A change is done when all of these hold:
 1. `scripts/check.sh` prints `failed gates: none`. The Claude Code Stop hook runs it for you; other agents run it themselves.
 2. Changed behavior has a test, or the pull request names the existing test that covers it. Tests drive the real editor through `InputParser` with the bytes kitty sends, so prefer that over calling internals.
 3. A change to what the user sees or types has been tried in kitty: `npm run build && node dist/cli.js <file>`.
-4. If `README.md` or `README.zh-TW.md` changed, the other one says the same thing. `README.md` is English, `README.zh-TW.md` is Traditional Chinese.
-5. After committing, `node scripts/check-commits.ts main` prints nothing.
+4. After committing, `node scripts/check-commits.ts main` prints nothing.
 
 When the same check fails twice in a row, write down the assumption both fixes relied on and test it directly before the next fix.
 

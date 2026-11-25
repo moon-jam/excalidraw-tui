@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run the checks that the Tests workflow runs.
 #   scripts/check.sh        build, lint and test the working tree
-#   scripts/check.sh BASE   also check commit messages, README translations
-#                           and diagram exports in BASE..HEAD
+#   scripts/check.sh BASE   also check commit messages and diagram exports in
+#                           BASE..HEAD
 # The last line names the failed checks. Agent hooks read it.
 set -o pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -56,7 +56,6 @@ diagrams_sync() {
 
 if [[ -n $base ]]; then
   gate commits node scripts/check-commits.ts "$base"
-  gate readme-sync together README.md README.zh-TW.md
   gate diagrams diagrams_sync
 fi
 

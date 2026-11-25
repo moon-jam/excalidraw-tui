@@ -51,7 +51,7 @@ npm ci
 scripts/check.sh main
 ```
 
-`scripts/check.sh` runs Biome (lint and format), `tsc`, the build, and the tests, which is what CI runs. The build also writes `dist/THIRD_PARTY_LICENSES` (`scripts/licenses.ts`) and fails when a bundled package ships no license file and `licenses/packages/` has none for it, or when a font folder has no license recorded; add the upstream license text there, with its source. Given a base, it also checks commit messages, that `README.md` and `README.zh-TW.md` changed together, and that each diagram's `.excalidraw` and `.png` changed together. `npx biome check --write` fixes formatting.
+`scripts/check.sh` runs Biome (lint and format), `tsc`, the build, and the tests, which is what CI runs. The build also writes `dist/THIRD_PARTY_LICENSES` (`scripts/licenses.ts`) and fails when a bundled package ships no license file and `licenses/packages/` has none for it, or when a font folder has no license recorded; add the upstream license text there, with its source. Given a base, it also checks commit messages and that each diagram's `.excalidraw` and `.png` changed together. `npx biome check --write` fixes formatting.
 
 ## Diagrams
 
