@@ -34,6 +34,8 @@ export type Frame = {
 };
 
 const WHEEL_STEP = 60;
+// How far, in CSS pixels, a second press may land from the first and still double-click.
+const SLOP = 5;
 const PAINT = [
   "clearRect",
   "fillRect",
@@ -149,14 +151,9 @@ export class Editor {
       case "mouse":
         this.mouse(event);
         break;
-      case "wheel":
-        if (
-          this.overlay.scroll(
-            event.x / this.size.scale,
-            event.y / this.size.scale,
-            event.dy * WHEEL_STEP,
-          )
-        ) {
+      case "wheel": {
+        const { x, y } = this.css(event);
+        if (this.overlay.scroll(x, y, event.dy * WHEEL_STEP)) {
           this.queueFlush();
           break;
         }
@@ -168,6 +165,7 @@ export class Editor {
           }),
         );
         break;
+      }
       case "key":
         this.key(event);
         break;
@@ -266,9 +264,12 @@ export class Editor {
     return canvas;
   }
 
+  private css(event: { x: number; y: number }) {
+    return { x: event.x / this.size.scale, y: event.y / this.size.scale };
+  }
+
   private pointer(event: { x: number; y: number; mods: Mods }) {
-    const x = event.x / this.size.scale;
-    const y = event.y / this.size.scale;
+    const { x, y } = this.css(event);
     return {
       ...modifierFlags(event.mods),
       bubbles: true,
@@ -286,17 +287,16 @@ export class Editor {
   private mouse(event: Extract<InputEvent, { kind: "mouse" }>): void {
     const canvas = this.canvas();
     const { PointerEvent, MouseEvent } = this.window;
-    const at = { x: event.x / this.size.scale, y: event.y / this.size.scale };
+    const at = this.css(event);
     // While the eye dropper picks a color, Excalidraw's backdrop over everything takes the mouse.
     const backdrop = this.window.document.querySelector(".excalidraw-eye-dropper-backdrop");
     const over = backdrop ?? this.overlay.elementAt(at.x, at.y) ?? canvas;
     const target = this.pressed ?? over;
     const pointer = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-    const slop = 5 * this.size.scale;
     if (event.action === "move") {
       // As in a browser, moving away, as a drag does, makes the next press a first click.
       const { x, y } = this.lastPress;
-      if (Math.abs(event.x - x) > slop || Math.abs(event.y - y) > slop) this.lastPress.count = 0;
+      if (Math.abs(at.x - x) > SLOP || Math.abs(at.y - y) > SLOP) this.lastPress.count = 0;
       if (this.overlay.hover(at.x, at.y)) this.queueFlush();
       const init = { ...this.pointer(event), ...pointer, pressure: this.buttons ? 0.5 : 0 };
       target.dispatchEvent(new PointerEvent("pointermove", init));
@@ -306,7 +306,12 @@ export class Editor {
     }
     const { button, bit } = BUTTONS[event.button];
     if (event.action === "down") {
-      this.lastPress = countPress(this.lastPress, event, Date.now(), slop);
+      this.lastPress = countPress(
+        this.lastPress,
+        { ...at, button: event.button },
+        Date.now(),
+        SLOP,
+      );
       this.buttons |= bit;
       this.pressed = target;
     } else {
