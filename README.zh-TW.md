@@ -22,6 +22,8 @@ excalidraw-tui drawing.excalidraw
 
 npm 安裝時會順便 build 好 CLI。畫圖用的是 `@napi-rs/canvas` 套件，npm 會安裝它為你的平台預先編譯好的執行檔（macOS 約 30 MB，Linux 約 37 MB）。要開發 excalidraw-tui 本身的話，先 clone repo 再執行 `npm ci`，它會照 `package-lock.json` 安裝完全相同的版本並 build，之後用 `node dist/cli.js drawing.excalidraw` 執行。
 
+excalidraw-tui 也能在 [Bun](https://bun.sh) 上執行：在 clone 下來的 repo 裡用 `bun dist/cli.js drawing.excalidraw`，測試過的是 Bun 1.4.4。速度和在 Node 上一樣：在模擬 retina 螢幕上 kitty 回應的偽終端機裡，拖曳時每次移動到畫面更新的時間，Node 26 和 Bun 都是 6.8 毫秒（120 次移動的中位數，跑三次），第一張畫面都在 1.0 到 1.3 秒之間出現，拖曳時 Bun 大約用掉一個 CPU 核心的 80%，Node 大約 115%。
+
 ## 使用方式
 
 檔案不存在時，第一次存檔會建立它。Ctrl+S（或 Cmd+S）存檔，Ctrl+Q 離開；有未存的改動時要按兩次 Ctrl+Q。其他按鍵和滑鼠操作都會送給 Excalidraw，所以它原本的快捷鍵都能用：`r` 矩形、`t` 文字、`a` 箭頭、`l` 線段，雙擊方塊可以在裡面打字。

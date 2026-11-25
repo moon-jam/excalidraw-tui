@@ -22,6 +22,8 @@ excalidraw-tui drawing.excalidraw
 
 npm builds the CLI while it installs. Drawing uses the `@napi-rs/canvas` package, which npm installs with a prebuilt binary for your platform (about 30 MB on macOS, 37 MB on Linux). To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
 
+excalidraw-tui also runs on [Bun](https://bun.sh): `bun dist/cli.js drawing.excalidraw` from a clone, tested with Bun 1.4.4. It is as fast as on Node: in a pseudo-terminal that answers like kitty on a retina screen, a drag move reached the screen in 6.8 ms (median of 120 moves, three runs) on both Node 26 and Bun, the first frame came after 1.0 to 1.3 seconds on both, and Bun used about 80% of a CPU core while dragging where Node used about 115%.
+
 ## Usage
 
 The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) saves, Ctrl+Q quits; with unsaved changes, press Ctrl+Q twice. Every other key and mouse action goes to Excalidraw, so its own shortcuts work: `r` rectangle, `t` text, `a` arrow, `l` line, double-click a shape to type in it.
