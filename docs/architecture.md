@@ -58,6 +58,18 @@ At start the CLI asks the terminal whether it supports the kitty graphics protoc
 
 On exit, `Terminal.leave()` deletes the images, pops the kitty keyboard flags, turns mouse reporting and bracketed paste off, leaves the alternate screen, and restores the cursor. `Editor.close()` stops the page's timers and closes the jsdom window.
 
+## Memory
+
+At a retina view of 2394x1560 pixels on an M4, the CLI holds about 200 MB while idle and grows to 550 to 650 MB while you drag, sometimes briefly over 800 MB. Under Bun the peak is often lower and the average about the same. Most of the growth is native memory. While a shape is drawn, Excalidraw's `generateElementCanvas()` makes two new canvases for it on every frame, as it does in a browser. Chrome tells V8 how much memory a canvas holds, so V8 collects old canvases early. @napi-rs/canvas does not, so V8 treats them as small and they pile up until a full collection. Freed memory also stays with the process.
+
+What was tried, measured over 300 drag moves:
+
+- Without `--external-memory-accounted-in-global-limit`, the peak drops by about 180 MB, and a drag takes twice the CPU.
+- A minor collection after every frame drops the peak by about 190 MB, and a drag takes about 70% more CPU. Every 10 frames makes no difference, because the canvases outlive a minor collection.
+- Reading back the drawing once instead of on every frame lowered the peak by about 60 MB, within the noise. `canvas.data()` copies as `getImageData()` does, so there is no buffer to reuse.
+
+Each of these trades smoothness for memory, so excalidraw-tui keeps the current behavior.
+
 ## Left out
 
 The main menu, the library, inserting images, and the "More tools" menu need dialogs or files this editor does not have.
