@@ -58,6 +58,18 @@ const PATCHES = [
 const patchExcalidraw: Plugin = {
   name: "patch-excalidraw",
   setup(build) {
+    // Excalidraw turns pasted Mermaid into shapes with mermaid, which lays out its SVG with
+    // getBBox(), and jsdom lays out nothing: every paste failed and went in as text. Leaving
+    // mermaid out keeps that, and drops it with KaTeX, lodash-es, and the rest it pulls in.
+    build.onResolve({ filter: /^@excalidraw\/mermaid-to-excalidraw$/ }, ({ path }) => ({
+      path,
+      namespace: "left-out",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "left-out" }, () => ({
+      contents:
+        'export function parseMermaidToExcalidraw() { throw new Error("jsdom cannot lay out mermaid"); }',
+      loader: "js",
+    }));
     build.onLoad(
       { filter: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/]index\.js$/ },
       ({ path }) => {
