@@ -1,6 +1,3 @@
-// Export every docs/diagrams/*.excalidraw to a PNG beside it with this tool's own export
-// command, which draws with the real Excalidraw editor.
-//   npm run build && npm run diagrams
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";

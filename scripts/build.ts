@@ -1,5 +1,3 @@
-// Build the CLI and the editor page into dist/. With --watch, rebuild whenever a source
-// file changes, until Ctrl+C.
 import {
   chmodSync,
   cpSync,
@@ -21,7 +19,7 @@ cpSync("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "dist/web/fonts", 
 });
 // The unicode-range of each font file, from Excalidraw's FontFace declarations, so src/fonts.ts
 // registers a file only once text needs it: decoding all 209 Xiaolai files took about half a
-// second at every start. A file without a range is registered at start.
+// second at every start.
 const prod = "node_modules/@excalidraw/excalidraw/dist/prod";
 const declarations = readdirSync(prod)
   .filter((file) => file.endsWith(".js"))
@@ -38,9 +36,6 @@ for (const [, uri, range] of declarations.matchAll(
   if (file && range) fontRanges[file] = range;
 }
 writeFileSync("dist/web/font-ranges.json", JSON.stringify(fontRanges));
-// Two changes to Excalidraw, which runs in src/editor.ts where no HTML is drawn. Each pattern
-// must match once, so an Excalidraw update that moves the code fails the build instead of
-// quietly dropping the change.
 const PATCHES = [
   {
     // A browser shows the text being edited in a <textarea> above the canvas, so Excalidraw

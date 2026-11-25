@@ -1,6 +1,6 @@
-// Claude Code Stop hook: run scripts/check.sh before an agent ends a turn with changes.
-// Exit 2 hands the failure back to the agent, which keeps working. It blocks once per
-// turn: when stop_hook_active says the agent is already fixing a failure, it lets it stop.
+// Claude Code Stop hook: exit 2 hands the failure back to the agent, which keeps working.
+// It blocks once per turn: when stop_hook_active says the agent is already fixing a failure,
+// it lets it stop.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

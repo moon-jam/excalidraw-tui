@@ -36,7 +36,7 @@ const THEMES = {
   light: {
     island: "#ffffff", // --island-bg-color
     text: "#1b1b1f", // --color-on-surface
-    muted: "#b8b8b8", // --color-gray-40: hints, letter shortcuts, disabled icons
+    muted: "#b8b8b8", // --color-gray-40
     disabled: "#b8b8b8", // --color-disabled
     button: "#f2f2f7", // --button-bg in the properties panel: --color-surface-mid
     hover: "#f1f0ff", // --button-hover-bg
@@ -152,7 +152,6 @@ export class Overlay {
     this.stale = true;
   }
 
-  // The terminal dropped its images, so paint the layer again even if it looks the same.
   forgetPainted(): void {
     this.stale = true;
     this.drawnSignature = "";
@@ -327,8 +326,7 @@ export class Overlay {
     context.restore();
   }
 
-  // Excalidraw's icons are inline SVG that take their color from CSS; set it on the SVG and
-  // rasterize it at the screen's pixels once per color and size.
+  // Excalidraw's icons are inline SVG that take their color from CSS, so set it on the SVG.
   private raster(icon: Icon, scale: number): CanvasImage | undefined {
     const pixels = Math.round(icon.size * scale);
     const markup = icon.svg.outerHTML;

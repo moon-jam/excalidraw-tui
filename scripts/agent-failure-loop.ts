@@ -1,6 +1,3 @@
-// Claude Code PostToolUse hook: warn an agent when the same check fails twice in a row.
-// It reads the "failed gates:" line that scripts/check.sh prints and keeps the last
-// result in the git directory. It only adds a reminder and never blocks.
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

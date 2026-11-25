@@ -1,5 +1,3 @@
-// Check the commit messages in BASE..HEAD against CONTRIBUTING.md.
-//   node scripts/check-commits.ts BASE
 import { execFileSync } from "node:child_process";
 
 const TYPE_PREFIX = /^[a-z]+(\([^)]*\))?!?: /;

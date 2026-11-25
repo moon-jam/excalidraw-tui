@@ -7,8 +7,7 @@ let registered = false;
 // of its own, and a family in ctx.font becomes the list of its files; Skia then takes each
 // character from the first file that has it.
 const CHUNKS = new Map<string, string>();
-// Folders in Excalidraw's dist/prod/fonts and the family names Excalidraw asks for.
-const FAMILY_DIRS: Record<string, string> = {
+const FAMILY_BY_FOLDER: Record<string, string> = {
   Cascadia: "Cascadia",
   ComicShanns: "Comic Shanns",
   Excalifont: "Excalifont",
@@ -18,8 +17,6 @@ const FAMILY_DIRS: Record<string, string> = {
   Virgil: "Virgil",
   Xiaolai: "Xiaolai",
 };
-// Register Excalidraw's fonts from dir, Excalidraw's dist/prod/fonts. Once per process, since
-// the registry is global.
 export function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: string): void {
   if (registered) return;
   registered = true;
@@ -31,7 +28,7 @@ export function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: str
   for (const file of readdirSync(join(dir, "Assistant"))) {
     canvas.GlobalFonts.registerFromPath(join(dir, "Assistant", file), "Assistant");
   }
-  for (const [folder, family] of Object.entries(FAMILY_DIRS)) {
+  for (const [folder, family] of Object.entries(FAMILY_BY_FOLDER)) {
     const names = readdirSync(join(dir, folder)).map((file, index) => {
       const name = `${family} ${index}`;
       const range = ranges[`${folder}/${file}`];
@@ -53,7 +50,6 @@ let fonts: typeof import("@napi-rs/canvas")["GlobalFonts"];
 const pending: Pending[] = [];
 const checked = new Set<number>();
 
-// "U+20-7e,U+a1" as [[0x20, 0x7e], [0xa1, 0xa1]].
 function parseRange(range: string): [number, number][] {
   return range.split(",").map((part) => {
     const [low = "", high = low] = part.trim().slice(2).split("-");
@@ -61,8 +57,8 @@ function parseRange(range: string): [number, number][] {
   });
 }
 
-// Register the font files that hold text's characters and are not registered yet. Skia uses a
-// file registered after a font was set as soon as the next text is measured or drawn.
+// Skia uses a file registered after a font was set as soon as the next text is measured or
+// drawn.
 export function loadGlyphs(text: string): void {
   if (pending.length === 0) return;
   for (const char of text) {
