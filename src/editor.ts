@@ -22,9 +22,11 @@ export type EditorOptions = {
   theme?: "light" | "dark";
 };
 
+type Layer = "scene" | "controls";
+
 // Raw 8-bit RGBA with straight alpha, as kitty's f=32 takes it.
 export type Frame = {
-  layer: "scene" | "controls";
+  layer: Layer;
   width: number;
   height: number;
   rect?: Rect;
@@ -57,9 +59,8 @@ export class Editor {
   private composite: CanvasRenderingContext2D;
   private dark: boolean;
   private frameListener?: (frame: Frame) => void;
-  private lastScene?: { pixels: Buffer; width: number; height: number };
-  private lastControls?: Buffer;
-  private dirty = true;
+  private sent: Partial<Record<Layer, { pixels: Buffer; width: number; height: number }>> = {};
+  private sceneDirty = true;
   private flushQueued = false;
   private buttons = 0;
   private lastPress: Press = { button: "", x: 0, y: 0, at: 0, count: 0 };
@@ -78,14 +79,11 @@ export class Editor {
     this.dark = page.dark;
     this.overlay = page.overlay;
     this.clipboard = page.clipboard;
-    page.onPaint(() => {
-      this.dirty = true;
-      this.queueFlush();
-    });
+    page.onPaint(() => this.repaintScene());
     // Excalidraw's controls are HTML, so a change to the HTML is a change to the picture.
     new this.window.MutationObserver(() => {
       this.overlay.invalidate();
-      this.repaint();
+      this.queueFlush();
     }).observe(this.window.document.body, {
       subtree: true,
       childList: true,
@@ -128,9 +126,8 @@ export class Editor {
 
   async onFrame(listener: (frame: Frame) => void): Promise<void> {
     this.frameListener = listener;
-    this.lastScene = undefined;
-    this.lastControls = undefined;
-    this.dirty = true;
+    this.sent = {};
+    this.sceneDirty = true;
     this.queueFlush();
     await this.settle();
   }
@@ -138,12 +135,11 @@ export class Editor {
   async resize(viewport: Viewport): Promise<void> {
     Object.assign(this.size, viewport);
     // The terminal cleared its images, so the next frames must be whole ones.
-    this.lastScene = undefined;
-    this.lastControls = undefined;
+    this.sent = {};
     this.overlay.forgetPainted();
     this.window.dispatchEvent(new this.window.Event("resize"));
     // Send the frames even when the size did not change and nothing repaints.
-    this.dirty = true;
+    this.sceneDirty = true;
     this.queueFlush();
     await this.settle();
   }
@@ -161,7 +157,7 @@ export class Editor {
             event.dy * WHEEL_STEP,
           )
         ) {
-          this.repaint();
+          this.queueFlush();
           break;
         }
         this.canvas().dispatchEvent(
@@ -214,11 +210,21 @@ export class Editor {
     setImmediate(tick);
   }
 
-  // Writing the whole 2394x1560 drawing took about 10 ms a frame, and a drag usually changes a
-  // fraction, so sendScene sends only the changed rectangle.
   private flush(): void {
-    if (!this.dirty || !this.frameListener) return;
-    this.dirty = false;
+    if (!this.frameListener) return;
+    if (this.sceneDirty) this.sendScene();
+    const controls = this.overlay.render(this.size.scale);
+    if (controls) {
+      const { data } = controls
+        .getContext("2d")
+        .getImageData(0, 0, controls.width, controls.height);
+      const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+      this.send("controls", pixels, controls.width, controls.height);
+    }
+  }
+
+  private sendScene(): void {
+    this.sceneDirty = false;
     const layers = [...this.window.document.querySelectorAll("canvas.excalidraw__canvas")];
     const { width = 0, height = 0 } = (layers[0] as HTMLCanvasElement | undefined) ?? {};
     if (!width || !height) return;
@@ -238,32 +244,20 @@ export class Editor {
     // Excalidraw's dark theme is a CSS filter on its canvases, which jsdom does not apply.
     // Skia's ctx.filter took about 35 ms a frame, so darken() applies the same color matrix.
     if (this.dark) darken(pixels);
-    this.sendScene(pixels, width, height);
-    const controls = this.overlay.render(this.size.scale);
-    if (controls) this.sendControls(controls);
+    this.send("scene", pixels, width, height);
   }
 
-  private sendScene(pixels: Buffer, width: number, height: number): void {
-    const last = this.lastScene;
-    this.lastScene = { pixels, width, height };
+  // Writing a whole 2394x1560 layer took about 10 ms, and a drag, a hover, or a scroll usually
+  // changes a fraction of it, so only the changed rectangle goes to kitty.
+  private send(layer: Layer, pixels: Buffer, width: number, height: number): void {
+    const last = this.sent[layer];
+    this.sent[layer] = { pixels, width, height };
     if (!last || last.width !== width || last.height !== height) {
-      this.frameListener?.({ layer: "scene", data: pixels, width, height });
+      this.frameListener?.({ layer, data: pixels, width, height });
       return;
     }
     const rect = changedRect(last.pixels, pixels, width, height);
-    if (!rect) return;
-    const data = crop(pixels, width, rect);
-    this.frameListener?.({ layer: "scene", data, width, height, rect });
-  }
-
-  private sendControls(layer: { width: number; height: number; getContext(type: "2d"): unknown }) {
-    const { width, height } = layer;
-    const context = layer.getContext("2d") as CanvasRenderingContext2D;
-    const { data } = context.getImageData(0, 0, width, height);
-    const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-    if (this.lastControls?.equals(pixels)) return;
-    this.lastControls = pixels;
-    this.frameListener?.({ layer: "controls", data: pixels, width, height });
+    if (rect) this.frameListener?.({ layer, data: crop(pixels, width, rect), width, height, rect });
   }
 
   private canvas(): HTMLCanvasElement {
@@ -303,7 +297,7 @@ export class Editor {
       // As in a browser, moving away, as a drag does, makes the next press a first click.
       const { x, y } = this.lastPress;
       if (Math.abs(event.x - x) > slop || Math.abs(event.y - y) > slop) this.lastPress.count = 0;
-      if (this.overlay.hover(at.x, at.y)) this.repaint();
+      if (this.overlay.hover(at.x, at.y)) this.queueFlush();
       const init = { ...this.pointer(event), ...pointer, pressure: this.buttons ? 0.5 : 0 };
       target.dispatchEvent(new PointerEvent("pointermove", init));
       target.dispatchEvent(new MouseEvent("mousemove", init));
@@ -401,7 +395,7 @@ export class Editor {
     if (event.action !== "down" || !unhandled) return;
     if (this.editable(target)) {
       editText(target, key, mods);
-      this.repaint();
+      this.repaintScene();
       return;
     }
     // A browser turns the copy, cut, and paste shortcuts into clipboard events, which
@@ -436,15 +430,17 @@ export class Editor {
     if (area && this.editable(area)) {
       if (!event.paste || paste()) {
         replaceText(area, event.text, event.paste ? "insertFromPaste" : "insertText");
-        this.repaint();
+        this.repaintScene();
       }
     } else if (event.paste) {
       paste();
     }
   }
 
-  private repaint(): void {
-    this.dirty = true;
+  // The drawing changed, or the caret over it moved. The controls repaint on their own when
+  // they look different (Overlay.render).
+  private repaintScene(): void {
+    this.sceneDirty = true;
     this.queueFlush();
   }
 

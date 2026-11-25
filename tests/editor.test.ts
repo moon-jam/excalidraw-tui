@@ -289,6 +289,24 @@ describe("saving", () => {
   });
 });
 
+describe("frames for the controls", () => {
+  it("carry only what changed, and leave the drawing alone", async () => {
+    const view = await open(readScene("tests/fixtures/one-box.excalidraw"));
+    const frames: Frame[] = [];
+    await view.onFrame((frame) => frames.push(frame));
+    const framesFrom = async (bytes: string) => {
+      frames.length = 0;
+      for (const event of new InputParser().feed(bytes)) await view.input(event);
+      return frames.map((frame) => `${frame.layer}${frame.rect ? " part" : " whole"}`);
+    };
+    // Over the toolbar's rectangle button, then the help dialog scrolled by the wheel.
+    expect(await framesFrom("\x1b[<35;536;36M")).toEqual(["controls part"]);
+    await framesFrom("\x1b[63;2u\x1b[63;2:3u");
+    expect(await framesFrom("\x1b[<65;501;351M")).toEqual(["controls part"]);
+    view.close();
+  });
+});
+
 describe("the compiled code cache", () => {
   it("is replaced when it is damaged, and excalidraw-tui still runs", () => {
     const home = mkdtempSync(join(tmpdir(), "cache-"));
