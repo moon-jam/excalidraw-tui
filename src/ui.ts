@@ -1,6 +1,6 @@
 import type { Canvas, Image as CanvasImage, SKRSContext2D } from "@napi-rs/canvas";
 import type { DOMWindow } from "jsdom";
-import { expandFont } from "./fonts.ts";
+import { expandFont, loadGlyphs } from "./fonts.ts";
 
 // Excalidraw's controls are HTML: the toolbar, the properties panel, the zoom and undo buttons,
 // the context menu, and the pickers they open. jsdom keeps that HTML but has no layout and draws
@@ -321,6 +321,7 @@ export class Overlay {
       context.fillStyle = label.color;
       context.textAlign = label.align ?? "left";
       context.textBaseline = "alphabetic";
+      loadGlyphs(label.value);
       context.fillText(label.value, label.x, label.y);
     }
     context.restore();
@@ -357,6 +358,7 @@ export class Overlay {
 
   private text(value: string, font: string): number {
     this.measure.font = expandFont(font);
+    loadGlyphs(value);
     return this.measure.measureText(value).width;
   }
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import type { DOMWindow } from "jsdom";
-import { expandFont, registerFonts } from "./fonts.ts";
+import { expandFont, loadGlyphs, registerFonts } from "./fonts.ts";
 import { changedRect, crop, type Rect } from "./frames.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import type { Scene } from "./scene.ts";
@@ -467,6 +467,7 @@ export class Editor {
     context.translate(-element.width / 2, -element.height / 2);
     // This canvas is not one of Excalidraw's, so its font names are not expanded for it.
     context.font = expandFont(`${element.fontSize}px ${area.style.fontFamily}`);
+    loadGlyphs(element.text);
     context.fillStyle = element.strokeColor;
     let lineStart = 0;
     for (const [index, line] of element.text.split("\n").entries()) {
@@ -768,6 +769,13 @@ function watchPaint(window: DOMWindow, onPaint: () => void): void {
           font?.set?.call(this, expandFont(value));
         },
       });
+      for (const name of ["fillText", "strokeText", "measureText"]) {
+        const draw = context[name] as (text: string, ...a: unknown[]) => unknown;
+        context[name] = function (this: unknown, text: string, ...a: unknown[]) {
+          loadGlyphs(String(text));
+          return draw.call(this, text, ...a);
+        };
+      }
       for (const name of PAINT) {
         const paint = context[name] as (...a: unknown[]) => unknown;
         context[name] = function (this: unknown, ...a: unknown[]) {

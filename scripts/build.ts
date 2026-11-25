@@ -1,6 +1,14 @@
 // Build the CLI and the editor page into dist/. With --watch, rebuild whenever a source
 // file changes, until Ctrl+C.
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { type BuildOptions, build, context, type Metafile, type Plugin } from "esbuild";
 import { thirdPartyLicenses } from "./licenses.ts";
 
@@ -11,6 +19,25 @@ mkdirSync("dist/web", { recursive: true });
 cpSync("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "dist/web/fonts", {
   recursive: true,
 });
+// The unicode-range of each font file, from Excalidraw's FontFace declarations, so src/fonts.ts
+// registers a file only once text needs it: decoding all 209 Xiaolai files took about half a
+// second at every start. A file without a range is registered at start.
+const prod = "node_modules/@excalidraw/excalidraw/dist/prod";
+const declarations = readdirSync(prod)
+  .filter((file) => file.endsWith(".js"))
+  .map((file) => readFileSync(`${prod}/${file}`, "utf8"))
+  .join("\n");
+const fontFiles = new Map(
+  [...declarations.matchAll(/var ([\w$]+)="\.\/fonts\/([^"]+)"/g)].map((m) => [m[1], m[2]]),
+);
+const fontRanges: Record<string, string> = {};
+for (const [, uri, range] of declarations.matchAll(
+  /\{uri:([\w$]+),descriptors:\{unicodeRange:"([^"]+)"/g,
+)) {
+  const file = fontFiles.get(uri);
+  if (file && range) fontRanges[file] = range;
+}
+writeFileSync("dist/web/font-ranges.json", JSON.stringify(fontRanges));
 // Two changes to Excalidraw, which runs in src/editor.ts where no HTML is drawn. Each pattern
 // must match once, so an Excalidraw update that moves the code fails the build instead of
 // quietly dropping the change.
