@@ -43,7 +43,7 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 ## 限制與已知問題
 
-- 不提供：主選單、素材庫、插入圖片和「更多工具」選單，因為它們需要對話框或檔案。
+- 不提供：主選單、素材庫、插入圖片和「更多工具」選單，因為它們需要對話框或檔案。少了主選單，主題會跟著終端機的背景色，繪圖的背景色也沒辦法改。
 - 觸控板的雙指縮放沒有作用：macOS 不會把雙指縮放的手勢傳給終端機裡的程式，所以 kitty 沒有東西可以送。請用 Ctrl 加滾輪，或縮放按鈕來縮放。
 - 開著注音等輸入法時，輸入法也會拿走你為了切換工具或用快捷鍵而按的鍵，kitty 只會把這些鍵的放開送給 excalidraw-tui；excalidraw-tui 會依放開的鍵動作，所以工具和快捷鍵照樣能用。那個鍵可能還留在輸入法的組字裡，kitty 會把它顯示在游標的位置，直到你用 Escape 或 Backspace 清掉：輸入法在系統裡執行，excalidraw-tui 碰不到它。
 
@@ -51,7 +51,7 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 .excalidraw 檔是資料，excalidraw-tui 也把別人給的檔案當資料處理：
 
-- 繪圖裡的任何內容都不會被當成程式執行。Excalidraw 在 jsdom 裡執行，頁面腳本、行內事件處理器和 `javascript:` 連結都是關閉的，excalidraw-tui 也不會啟動其他程式。
+- 繪圖裡的任何內容都不會被當成程式執行。jsdom 裡只執行 Excalidraw 本身的程式碼，不執行任何來自頁面的程式碼：`<script>` 標籤、`onerror` 這類行內事件處理器和 `javascript:` 連結都不會執行。Excalidraw 把繪圖裡的文字當成文字保存，excalidraw-tui 也不會啟動其他程式。
 - 不會有資料離開這台電腦。jsdom 不載入任何網址，excalidraw-tui 也封鎖了它剩下的網路 API。嵌入的網頁不會載入，連結也不會開啟。
 - 圖片只來自繪圖本身。圖片如果寫的是檔案路徑或網址，而不是內嵌的資料，就只顯示佔位圖，所以繪圖沒辦法把你磁碟上的圖片讀進匯出的檔案。
 - 繪圖裡的文字或檔名沒辦法對終端機送出跳脫序列：狀態列和錯誤訊息會把控制字元印成 `\x1b` 之類的文字。
@@ -61,13 +61,15 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 ## 運作方式
 
+excalidraw-tui 一開始是在 headless Chrome 裡執行 Excalidraw，再顯示它的截圖。要拿到真正的編輯器和一模一樣的畫面，這是最快的方法。但這需要先裝好 Chrome，而且每一張畫面都要截一張全尺寸的圖，在 Retina 螢幕上很慢。現在改成在 jsdom 裡執行同一份 Excalidraw bundle，用 Chrome 也在用的繪圖函式庫 Skia 來畫，所以不用另外安裝東西，畫面直接從 canvas 取得，每張畫面也只把改變的部分送給 kitty。
+
 [docs/architecture.md](docs/architecture.md) 從按下一個鍵開始，一路說明它經過終端機、CLI 和在 jsdom 視窗裡執行的 Excalidraw，再變成一張畫面回來的過程。[docs/parity.md](docs/parity.md) 記錄了 excalidraw-tui 不再使用瀏覽器之前，和 Chrome 逐像素比較的結果。
 
 ## 參與開發
 
 [CONTRIBUTING.md](CONTRIBUTING.md) 說明分支、commit 訊息、PR 和檢查的規則。開 PR 前先執行 `scripts/check.sh main`，它跑的檢查和 CI 相同。
 
-`README.md` 和 `README.zh-TW.md` 是同一份內容的英文和繁體中文版本。改其中一份時，要在同一個 PR 一起改另一份；只改一份的話，`scripts/check.sh` 會失敗。
+`README.md` 和 `README.zh-TW.md` 是同一份內容的英文和繁體中文版本。改其中一份時，要在同一個 PR 一起改另一份；只改一份的話，`scripts/check.sh` 會失敗。如果你不會中文，可以用 AI 翻譯寫中文版，並在 PR 裡註明；reviewer 會檢查。
 
 Coding agent 會讀 `.claude/skills/` 裡的 skill：`excalidraw-tui-conventions` 是 repo 規則，`excalidraw-tui-contribute` 用來開 PR，`excalidraw-tui-review` 用來做 review。
 

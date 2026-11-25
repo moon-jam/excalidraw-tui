@@ -43,7 +43,7 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 ## Limitations and known issues
 
-- Left out: the main menu, the library, inserting images, and the "More tools" menu, which need dialogs or files.
+- Left out: the main menu, the library, inserting images, and the "More tools" menu, which need dialogs or files. Without the main menu, the theme follows the terminal's background color, and a drawing's background color cannot be changed.
 - Pinch-to-zoom on a trackpad does nothing: macOS does not pass pinch gestures to programs in a terminal, so kitty has nothing to send. Zoom with Ctrl and the wheel, or with the zoom buttons.
 - With an input method such as Zhuyin on, the input method also takes the keys you press for tools and shortcuts, so kitty sends excalidraw-tui only their release; excalidraw-tui acts on the release, so the tool or shortcut still works. The key may stay in the input method's composition, which kitty shows at the cursor, until you clear it with Escape or Backspace: the input method runs in the system, where excalidraw-tui cannot reach it.
 
@@ -51,7 +51,7 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 A .excalidraw file is data, and excalidraw-tui treats one from someone else that way:
 
-- Nothing in a drawing runs as code. Excalidraw runs in jsdom with page scripts, inline event handlers, and `javascript:` links turned off, and excalidraw-tui starts no other program.
+- Nothing in a drawing runs as code. Excalidraw's own code runs in jsdom, which here never runs code that comes from a page: no `<script>` tags, no inline event handlers such as `onerror`, and no `javascript:` links. Excalidraw keeps a drawing's text as text, and excalidraw-tui starts no other program.
 - Nothing leaves the machine. jsdom loads no URL, and excalidraw-tui blocks the network APIs it has. Embedded web pages are not loaded and links do not open.
 - Images come only from the drawing itself. An image that names a file path or URL instead of embedding its data is shown as a placeholder, so a drawing cannot read a picture from your disk into an export.
 - Text from a drawing or a file name cannot send the terminal escape sequences: the status line and error messages print control characters as `\x1b` and the like.
@@ -61,13 +61,15 @@ A huge or deeply nested drawing can still make excalidraw-tui slow or run out of
 
 ## How it works
 
+excalidraw-tui first ran Excalidraw in headless Chrome and showed screenshots of it, the quickest way to get the real editor with its exact drawing. That needed Chrome installed, and every frame went through a full-size screenshot, which was slow on retina screens. It now runs the same Excalidraw bundle in jsdom and draws with Skia, the graphics library Chrome uses, so nothing extra is installed, frames come straight from the canvases, and only the changed part of each frame goes to kitty.
+
 [docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Excalidraw running in a jsdom window, and back as a frame. [docs/parity.md](docs/parity.md) records the pixel-by-pixel comparison with Chrome made before excalidraw-tui stopped using a browser.
 
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commit messages, pull requests, and the checks. Run `scripts/check.sh main` before opening a pull request; it runs the same checks as CI.
 
-`README.md` and `README.zh-TW.md` say the same thing in English and Traditional Chinese. Change both in the same pull request; `scripts/check.sh` fails when only one changes.
+`README.md` and `README.zh-TW.md` say the same thing in English and Traditional Chinese. Change both in the same pull request; `scripts/check.sh` fails when only one changes. If you do not read Chinese, write the Chinese with an AI translation and say so in the pull request; a reviewer checks it.
 
 Coding agents read the skills in `.claude/skills/`: `excalidraw-tui-conventions` for repository rules, `excalidraw-tui-contribute` for pull requests, and `excalidraw-tui-review` for reviews.
 
