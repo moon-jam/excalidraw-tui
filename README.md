@@ -8,7 +8,7 @@ excalidraw-tui is not affiliated with or endorsed by Excalidraw.
 
 ## Why
 
-You could open excalidraw.com, run it on localhost, or squint at it through a terminal browser like [Carbonyl](https://github.com/fathyb/carbonyl). But the real Excalidraw in your terminal, with no browser at all, is so cool. It is smooth and light: it updates at over 100 fps, opens in about a second, and takes about 70 MB installed.
+You could open excalidraw.com, run it on localhost, or squint at it through a terminal browser like [Carbonyl](https://github.com/fathyb/carbonyl). But the real Excalidraw in your terminal with no browser at all is so cool. Also, it runs smoothly, updates at over 100 fps, and opens in about a second. So here it is.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ excalidraw-tui also runs on [Bun](https://bun.sh): `bun dist/cli.js drawing.exca
 
 ## Usage
 
-Ctrl+S (or Cmd+S) saves, and creates the file on the first save. Ctrl+Q quits. With unsaved changes, press Ctrl+Q twice. Everything else works as on excalidraw.com, including copy and paste between the two. Press `?` to see every shortcut.
+Ctrl+S (or Cmd+S) saves, and creates the file on the first save. Ctrl+Q quits. With unsaved changes, press Ctrl+Q twice. Everything else works as on excalidraw.com. You can also copy and paste between the two. Press `?` to see every shortcut.
 
 | Option      | Meaning                                                                        |
 | ----------- | ------------------------------------------------------------------------------ |
