@@ -1,7 +1,8 @@
 // Build the CLI and the editor page into dist/. With --watch, rebuild whenever a source
 // file changes, until Ctrl+C.
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { type BuildOptions, build, context, type Plugin } from "esbuild";
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { type BuildOptions, build, context, type Metafile, type Plugin } from "esbuild";
+import { thirdPartyLicenses } from "./licenses.ts";
 
 const watch = process.argv.includes("--watch");
 
@@ -54,6 +55,7 @@ const page: BuildOptions = {
   conditions: ["production"],
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [patchExcalidraw],
+  metafile: true,
   logLevel: watch ? "info" : "warning",
 };
 
@@ -66,17 +68,22 @@ const cli: BuildOptions = {
   target: "node24",
   external: ["jsdom", "@napi-rs/canvas"],
   banner: { js: "#!/usr/bin/env node" },
+  metafile: true,
   logLevel: watch ? "info" : "warning",
 };
 
+const metafiles: Metafile[] = [];
 for (const options of [page, cli]) {
   if (!watch) {
-    await build(options);
+    const { metafile } = await build(options);
+    if (metafile) metafiles.push(metafile);
     continue;
   }
   const builder = await context(options);
-  await builder.rebuild();
+  const { metafile } = await builder.rebuild();
+  if (metafile) metafiles.push(metafile);
   await builder.watch();
 }
 chmodSync("dist/cli.js", 0o755);
+writeFileSync("dist/THIRD_PARTY_LICENSES", thirdPartyLicenses(metafiles, "dist/web/fonts"));
 if (watch) console.log("Watching src/ and web/. Press Ctrl+C to stop.");

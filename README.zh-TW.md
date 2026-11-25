@@ -59,4 +59,4 @@ Coding agent 會讀 `.claude/skills/` 裡的 skill：`excalidraw-tui-conventions
 
 ## 授權
 
-[MIT](LICENSE)
+excalidraw-tui 採用 [MIT 授權](LICENSE)。它打包了 Excalidraw（MIT，Copyright (c) 2020 Excalidraw）和 Excalidraw 用到的套件，並附上 Excalidraw 的字型：Excalifont、Virgil、Xiaolai、Assistant、Cascadia Code、Lilita One 和 Nunito 採用 SIL Open Font License 1.1，Comic Shanns 採用 MIT 授權，Liberation Sans 1.05 採用 Red Hat 附字型例外條款的 GPL v2 授權。build 時會把每一項的授權和版權聲明寫進 `dist/THIRD_PARTY_LICENSES`，內容取自各套件的授權檔和字型檔本身，上游的授權全文放在 `licenses/`。excalidraw-tui 與 Excalidraw 沒有關係，也沒有得到 Excalidraw 的認可。

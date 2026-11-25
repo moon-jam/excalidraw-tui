@@ -57,6 +57,6 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 Coding agents read the skills in `.claude/skills/`: `excalidraw-tui-conventions` for repository rules, `excalidraw-tui-contribute` for pull requests, and `excalidraw-tui-review` for reviews.
 
-## License
+## Licenses
 
-[MIT](LICENSE)
+excalidraw-tui is under the [MIT license](LICENSE). It bundles Excalidraw (MIT, Copyright (c) 2020 Excalidraw) and the packages Excalidraw uses, and ships Excalidraw's fonts: Excalifont, Virgil, Xiaolai, Assistant, Cascadia Code, Lilita One, and Nunito under the SIL Open Font License 1.1, Comic Shanns under the MIT license, and Liberation Sans 1.05 under Red Hat's GPL v2 license with font exceptions. The build writes the license and copyright of each one to `dist/THIRD_PARTY_LICENSES`, from the packages' license files and the font files themselves, with the upstream license texts kept in `licenses/`. excalidraw-tui is not affiliated with or endorsed by Excalidraw.
