@@ -58,6 +58,7 @@ const THEMES = {
     menuHover: "#339af0", // --select-highlight-color
     menuHoverText: "#ffffff", // --popup-bg-color
     input: "#ffffff", // --input-bg-color
+    primary: "#6965db", // --color-primary
     listSelected: "#e3e2fe", // --color-primary-light
     filter: undefined,
   },
@@ -77,12 +78,13 @@ const THEMES = {
     track: "hsl(244, 23%, 39%)",
     thumb: "#3d3d3d",
     menu: "#222222",
-    menuText: "#e3e3e8",
+    menuText: "#ced4da", // --popup-text-color in the dark theme
     menuBorder: "#222222",
     menuSeparator: "#adb5bd",
     menuHover: "#339af0",
     menuHoverText: "#232329",
     input: "#121212",
+    primary: "#a8a5ff",
     listSelected: "#4f4d6f",
     filter: "invert(93%) hue-rotate(180deg)",
   },
@@ -180,6 +182,7 @@ export class Overlay {
       ...placed,
       ...this.popover(document, placed, height),
       ...this.contextMenu(document, width, height),
+      ...this.eyeDropper(document),
     ];
     return this.items;
   }
@@ -299,10 +302,12 @@ export class Overlay {
       shape();
       context.clip();
       context.fillStyle = "rgba(0, 0, 0, 0.08)";
-      const top = box.y + (box.height - 16) / 2;
+      // Excalidraw's 16 pixel checker tile starts inside the 1 pixel border, centered upright.
+      const left = box.x + 1;
+      const top = box.y + 1 + (box.height - 2 - 16) / 2;
       for (let y = top - 16; y < box.y + box.height; y += 8) {
-        for (let x = box.x; x < box.x + box.width; x += 8) {
-          if ((Math.round((x - box.x) / 8) + Math.round((y - top) / 8)) % 2 === 0) {
+        for (let x = left; x < box.x + box.width; x += 8) {
+          if ((Math.round((x - left) / 8) + Math.round((y - top) / 8)) % 2 === 0) {
             context.fillRect(x, y, 8, 8);
           }
         }
@@ -742,6 +747,21 @@ export class Overlay {
         const box = { x: 20, y: y + 8, width: 168, height: 34 };
         items.push({ box, element: input, border: t.divider, radius: 8 });
         items.push(...this.field(input, "#", 20, y + 8));
+        // The eye dropper, after a divider, picks a color from the canvas.
+        const dropper = section.querySelector(".excalidraw-eye-dropper-trigger");
+        const svg = dropper?.querySelector("svg");
+        if (dropper && svg) {
+          const selected = dropper.classList.contains("selected");
+          items.push({ box: { x: 144, y: y + 15, width: 1, height: 20 }, fill: t.divider });
+          items.push({
+            box: { x: 151, y: y + 11, width: 28, height: 28 },
+            element: dropper,
+            fill: selected ? t.listSelected : undefined,
+            hover: selected ? undefined : t.hover,
+            radius: 8,
+            icon: { svg, color: selected ? t.primary : t.text, size: 20 },
+          });
+        }
         y += 50;
       } else if (grid) {
         const swatches = [...grid.querySelectorAll(":scope > button")].filter(
@@ -961,6 +981,24 @@ export class Overlay {
       { box: { x: 12, y: listTop, width: 216, height: listHeight }, element: list },
       ...items,
       ...rows,
+    ];
+  }
+
+  // While the eye dropper picks a color, a swatch of the color under the pointer follows it.
+  private eyeDropper(document: Document): Item[] {
+    const preview = document.querySelector<HTMLElement>(".excalidraw-eye-dropper-preview");
+    if (!preview) return [];
+    const x = Number.parseFloat(preview.style.left) || 0;
+    const y = Number.parseFloat(preview.style.top) || 0;
+    const box = { x, y, width: 48, height: 48 };
+    return [
+      {
+        box,
+        fill: preview.style.background,
+        border: this.theme.divider,
+        radius: 16,
+        filter: this.theme.filter,
+      },
     ];
   }
 

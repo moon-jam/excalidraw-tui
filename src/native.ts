@@ -290,7 +290,9 @@ export class NativeEditor implements Editor {
     const canvas = this.canvas();
     const { PointerEvent, MouseEvent } = this.window;
     const at = { x: event.x / this.size.scale, y: event.y / this.size.scale };
-    const over = this.overlay.elementAt(at.x, at.y) ?? canvas;
+    // While the eye dropper picks a color, Excalidraw's backdrop over everything takes the mouse.
+    const backdrop = this.window.document.querySelector(".excalidraw-eye-dropper-backdrop");
+    const over = backdrop ?? this.overlay.elementAt(at.x, at.y) ?? canvas;
     const target = this.pressed ?? over;
     const pointer = { pointerId: 1, pointerType: "mouse", isPrimary: true };
     if (event.action === "move") {

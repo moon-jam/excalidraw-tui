@@ -567,6 +567,20 @@ describe("Excalidraw's controls", () => {
     await drive(esc);
   });
 
+  it("picks a color from the canvas with the eye dropper", async () => {
+    await selectBox();
+    // A solid, opaque #ffc9c9 fill under the middle of the box.
+    await click('[data-testid="fill-solid"]');
+    await click('[data-testid="color-top-pick-#ffc9c9"]');
+    const slider = where('[data-testid="opacity"]');
+    await drive(at(slider.x + 90, slider.y));
+    await click('[aria-label="Stroke"]');
+    await click(".excalidraw-eye-dropper-trigger");
+    await drive(at(600, 500));
+    expect((await saved())[0]?.strokeColor).toBe("#ffc9c9");
+    await drive(esc);
+  });
+
   it("sets an arrow's arrowheads from the picker", async () => {
     await drive(
       `${esc}${key(97)}\x1b[<0;801;801M\x1b[<32;901;851M\x1b[<32;1001;901M\x1b[<0;1001;901m`,
