@@ -1,7 +1,9 @@
 // Compare what the native editor draws with what Chrome draws, pixel by pixel, for the same
-// drawings and the same clicks. For each case it writes the Chrome picture, the native picture,
-// a diff, and the three side by side to .scratch/compare/, and prints the share of pixels that
-// differ by more than TOLERANCE in any channel, over the canvas area or the whole view.
+// drawings and the same clicks. A drawing case compares the canvas area; a control case
+// compares each control both engines draw, wherever each engine puts it. For each row it
+// writes Chrome's crop, the native crop, and a diff side by side to .scratch/compare/, and
+// prints the share of pixels that differ by more than TOLERANCE in any channel, and the share
+// of those that are not on an edge in either picture.
 //   npm run build && node scripts/compare-engines.ts [part of a case name]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type Canvas, createCanvas, ImageData, loadImage } from "@napi-rs/canvas";
@@ -18,40 +20,70 @@ const CANVAS = { x: 240, y: 100, width: 944, height: 636 };
 const TOLERANCE = 8;
 const OUT = ".scratch/compare";
 
+type Rect = { x: number; y: number; width: number; height: number };
+// A control found by selector in both engines: the element itself, the tool button around a
+// toolbar input, or the island around a popover's content. height cuts it to its top part.
+type Region = { name: string; selector: string; pick?: "tool" | "island"; height?: number };
 type Case = {
   name: string;
   scene: string;
   theme: "light" | "dark";
   // Steps of terminal bytes, at scale 2, sent to both editors.
   steps: string[];
-  region: "canvas" | "view";
+  regions: Region[] | "canvas";
 };
 
 const at = (x: number, y: number, button = 0) =>
   `\x1b[<${button};${x * 2 + 1};${y * 2 + 1}M\x1b[<${button};${x * 2 + 1};${y * 2 + 1}m`;
 const key = (code: number) => `\x1b[${code}u\x1b[${code};1:3u`;
 const BOX = "tests/fixtures/one-box.excalidraw";
+const TOOLS = ["lock", "hand", "selection", "rectangle", "diamond", "ellipse", "arrow", "line"]
+  .concat(["freedraw", "text", "eraser"])
+  .map(
+    (tool): Region => ({
+      name: "toolbar buttons",
+      selector: `[data-testid="toolbar-${tool}"]`,
+      pick: "tool",
+    }),
+  );
 
 const CASES: Case[] = [];
 for (const theme of ["light", "dark"] as const) {
   for (const fixture of ["shapes", "arrows", "text", "freedraw"]) {
     const scene = `tests/fixtures/compare/${fixture}.excalidraw`;
-    CASES.push({ name: `${fixture}-${theme}`, scene, theme, steps: [], region: "canvas" });
+    CASES.push({ name: `${fixture}-${theme}`, scene, theme, steps: [], regions: "canvas" });
   }
   CASES.push(
-    { name: `ui-idle-${theme}`, scene: BOX, theme, steps: [], region: "view" },
     // A click on the box, centered in the view, shows the properties panel.
-    { name: `ui-panel-${theme}`, scene: BOX, theme, steps: [at(590, 390)], region: "view" },
-    { name: `ui-menu-${theme}`, scene: BOX, theme, steps: [at(590, 390, 2)], region: "view" },
     {
-      name: `ui-colors-${theme}`,
+      name: `controls-${theme}`,
+      scene: BOX,
+      theme,
+      steps: [at(590, 390)],
+      regions: [
+        ...TOOLS,
+        { name: "properties panel", selector: ".App-menu__left" },
+        { name: "zoom buttons", selector: ".zoom-actions" },
+        { name: "undo buttons", selector: ".undo-redo-buttons" },
+      ],
+    },
+    {
+      // The menu's first rows, above the items the native menu leaves out.
+      name: `menu-${theme}`,
+      scene: BOX,
+      theme,
+      steps: [at(590, 390, 2)],
+      regions: [{ name: "context menu", selector: ".context-menu", height: 130 }],
+    },
+    {
+      name: `colors-${theme}`,
       scene: BOX,
       theme,
       steps: [at(590, 390), at(191, 124)],
-      region: "view",
+      regions: [{ name: "color picker", selector: ".color-picker-content", pick: "island" }],
     },
     {
-      name: `ui-arrowheads-${theme}`,
+      name: `arrowheads-${theme}`,
       scene: BOX,
       theme,
       steps: [
@@ -59,12 +91,16 @@ for (const theme of ["light", "dark"] as const) {
         `\x1b[<0;801;201M\x1b[<32;1001;301M\x1b[<32;1201;401M\x1b[<0;1201;401m`,
         at(84, 476),
       ],
-      region: "view",
+      regions: [{ name: "arrowhead picker", selector: ".picker" }],
     },
   );
 }
 
-async function pictures(test: Case): Promise<[Canvas, Canvas]> {
+type Pictures = { chrome: Canvas; native: Canvas; pairs: [string, Rect, Rect][] };
+
+async function pictures(test: Case): Promise<Pictures> {
+  const pairs: [string, Rect, Rect][] = [];
+  const chromeRects: Rect[] = [];
   const options = {
     scene: readScene(test.scene),
     viewport: VIEW,
@@ -84,6 +120,21 @@ async function pictures(test: Case): Promise<[Canvas, Canvas]> {
       await page.waitForTimeout(400);
     }
     chromePicture = onBackground(await loadImage(await chrome.screenshot()), background);
+    for (const region of test.regions === "canvas" ? [] : test.regions) {
+      const rect = await page.evaluate(
+        ([selector, pick]) => {
+          let element = document.querySelectorAll(selector ?? "")[0];
+          if (pick === "tool")
+            element = element?.closest("label")?.querySelector(".ToolIcon__icon") ?? element;
+          if (pick === "island") element = element?.closest(".Island") ?? element;
+          const r = element?.getBoundingClientRect();
+          return r && { x: r.x, y: r.y, width: r.width, height: r.height };
+        },
+        [region.selector, region.pick],
+      );
+      if (!rect) throw new Error(`Chrome shows no ${region.selector} in ${test.name}`);
+      chromeRects.push(rect);
+    }
   } finally {
     await chrome.close();
   }
@@ -97,6 +148,23 @@ async function pictures(test: Case): Promise<[Canvas, Canvas]> {
       for (const event of new InputParser().feed(step)) await native.input(event);
     }
     const frame = screen.frame();
+    const { window, overlay } = native as unknown as {
+      window: import("jsdom").DOMWindow;
+      overlay: { boxOf(element: Element): Rect | undefined };
+    };
+    for (const [index, region] of (test.regions === "canvas" ? [] : test.regions).entries()) {
+      const element = window.document.querySelector(region.selector);
+      const target = region.pick === "tool" ? element?.closest("label") : element;
+      const box = target ? overlay.boxOf(target) : undefined;
+      const chromeRect = chromeRects[index];
+      if (!box || !chromeRect) throw new Error(`the native editor shows no ${region.selector}`);
+      const height = (rect: Rect) => ({
+        ...rect,
+        height: Math.min(rect.height, region.height ?? rect.height),
+      });
+      pairs.push([region.name, height(chromeRect), height(box)]);
+    }
+    if (test.regions === "canvas") pairs.push(["canvas area", CANVAS, CANVAS]);
     if (frame.format !== "rgba") throw new Error("the native editor sent no frame");
     const raw = createCanvas(frame.width, frame.height);
     const pixels = new Uint8ClampedArray(
@@ -105,7 +173,7 @@ async function pictures(test: Case): Promise<[Canvas, Canvas]> {
       frame.data.length,
     );
     raw.getContext("2d").putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
-    return [chromePicture, onBackground(raw, background)];
+    return { chrome: chromePicture, native: onBackground(raw, background), pairs };
   } finally {
     await native.close();
   }
@@ -201,34 +269,60 @@ function sideBySide(
   return canvas;
 }
 
+// The pixels of rect, in CSS pixels, from a picture at VIEW.scale, as a canvas of its own.
+function cut(picture: Canvas, rect: Rect, width: number, height: number): Canvas {
+  const s = VIEW.scale;
+  const canvas = createCanvas(width, height);
+  canvas
+    .getContext("2d")
+    .drawImage(
+      picture,
+      Math.round(rect.x * s),
+      Math.round(rect.y * s),
+      width,
+      height,
+      0,
+      0,
+      width,
+      height,
+    );
+  return canvas;
+}
+
 mkdirSync(OUT, { recursive: true });
 const filter = process.argv[2] ?? "";
 const percent = (share: number) => `${(share * 100).toFixed(3)}%`;
-console.log(`case                  region  differ (> ${TOLERANCE}/255)  off edges`);
+console.log(`case             row                differ (> ${TOLERANCE}/255)  off edges`);
 for (const test of CASES.filter((candidate) => candidate.name.includes(filter))) {
-  const [chrome, native] = await pictures(test);
-  const s = VIEW.scale;
-  const region =
-    test.region === "canvas"
-      ? { x: CANVAS.x * s, y: CANVAS.y * s, width: CANVAS.width * s, height: CANVAS.height * s }
-      : { x: 0, y: 0, width: chrome.width, height: chrome.height };
-  const result = compare(chrome, native, region);
-  const whole = { x: 0, y: 0, width: region.width, height: region.height };
-  writeFileSync(
-    `${OUT}/${test.name}-chrome.png`,
-    sideBySide([chrome], region).toBuffer("image/png"),
-  );
-  writeFileSync(
-    `${OUT}/${test.name}-native.png`,
-    sideBySide([native], region).toBuffer("image/png"),
-  );
-  writeFileSync(`${OUT}/${test.name}-diff.png`, result.diff.toBuffer("image/png"));
-  const triple = sideBySide(
-    [sideBySide([chrome], region), sideBySide([native], region), result.diff],
-    whole,
-  );
-  writeFileSync(`${OUT}/${test.name}-sbs.png`, triple.toBuffer("image/png"));
-  console.log(
-    `${test.name.padEnd(22)}${test.region.padEnd(8)}${percent(result.share).padStart(18)}${percent(result.offEdge).padStart(11)}`,
-  );
+  const { chrome, native, pairs } = await pictures(test);
+  const rows = new Map<
+    string,
+    { total: number; differing: number; offEdge: number; images: Canvas[] }
+  >();
+  for (const [name, chromeRect, nativeRect] of pairs) {
+    const width = Math.round(Math.min(chromeRect.width, nativeRect.width) * VIEW.scale);
+    const height = Math.round(Math.min(chromeRect.height, nativeRect.height) * VIEW.scale);
+    const [a, b] = [cut(chrome, chromeRect, width, height), cut(native, nativeRect, width, height)];
+    const result = compare(a, b, { x: 0, y: 0, width, height });
+    const row = rows.get(name) ?? { total: 0, differing: 0, offEdge: 0, images: [] };
+    row.total += width * height;
+    row.differing += result.share * width * height;
+    row.offEdge += result.offEdge * width * height;
+    row.images.push(sideBySide([a, b, result.diff], { x: 0, y: 0, width, height }));
+    rows.set(name, row);
+  }
+  for (const [name, row] of rows) {
+    const file = `${OUT}/${test.name}-${name.replaceAll(" ", "-")}.png`;
+    const width = Math.max(...row.images.map((image) => image.width));
+    const height = row.images.reduce((sum, image) => sum + image.height, 0);
+    const sheet = createCanvas(width, height);
+    let y = 0;
+    for (const image of row.images) {
+      sheet.getContext("2d").drawImage(image, 0, y);
+      y += image.height;
+    }
+    writeFileSync(file, sheet.toBuffer("image/png"));
+    const shares = `${percent(row.differing / row.total).padStart(18)}${percent(row.offEdge / row.total).padStart(11)}`;
+    console.log(`${test.name.padEnd(17)}${name.padEnd(19)}${shares}  ${file}`);
+  }
 }
