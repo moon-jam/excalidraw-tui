@@ -350,13 +350,17 @@ export class Editor {
     if (detail === 2) target.dispatchEvent(new MouseEvent("dblclick", { ...init, detail }));
   }
 
-  // A press moves the focus as in a browser: into a text input such as the color picker's hex
-  // code, or out of one. Excalidraw's text editor handles its own focus.
+  // A press moves the focus as in a browser, to the nearest focusable element at or around
+  // the press: a text input such as the color picker's hex code, a button, or for the canvas
+  // Excalidraw's container, which Excalidraw's copy and paste handlers ask to have focus.
   private moveFocus(target: Element): void {
-    const { document, HTMLInputElement } = this.window;
-    const focused = document.activeElement;
-    if (target instanceof HTMLInputElement && this.editable(target)) target.focus();
-    else if (focused instanceof HTMLInputElement && focused !== target) focused.blur();
+    const focusable = target.closest("input, textarea, button, select, [tabindex]");
+    if (
+      focusable instanceof this.window.HTMLElement &&
+      focusable !== this.window.document.activeElement
+    ) {
+      focusable.focus();
+    }
   }
 
   // A press or drag on a range input (the opacity slider) sets its value from the pointer, as a

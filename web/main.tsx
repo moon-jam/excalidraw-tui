@@ -91,8 +91,10 @@ if (!root) throw new Error("missing #root");
 createRoot(root).render(
   <div style={{ position: "fixed", inset: 0 }}>
     <Excalidraw
-      // The page is nothing but the editor, so it takes every key without a click first.
+      // The page is nothing but the editor, so it takes every key without a click first, and
+      // its container has the focus that Excalidraw's copy and paste handlers ask for.
       handleKeyboardGlobally
+      autoFocus
       theme={view.theme}
       // Following a link would navigate the only tab away from the editor.
       onLinkOpen={(_element: unknown, event: { preventDefault(): void }) => event.preventDefault()}

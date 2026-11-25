@@ -631,6 +631,34 @@ describe("Excalidraw's controls", () => {
   });
 });
 
+describe("the clipboard", () => {
+  it("copies shapes with the copy shortcut, and pastes them from a terminal paste", async () => {
+    const [from, to] = await Promise.all([
+      open(readScene("tests/fixtures/one-box.excalidraw")),
+      open(null),
+    ]);
+    try {
+      const copied: string[] = [];
+      from.onClipboard((text) => copied.push(text));
+      const drive = async (view: Editor, bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await view.input(event);
+      };
+      // Select all and copy, with no click first.
+      await drive(
+        from,
+        `\x1b[97;${command}u\x1b[97;${command}:3u\x1b[99;${command}u\x1b[99;${command}:3u`,
+      );
+      expect(JSON.parse(copied.at(-1) ?? "{}").type).toBe("excalidraw/clipboard");
+      // The same text pasted through the terminal, as from excalidraw.com, adds the box.
+      await drive(to, `\x1b[<35;501;351M\x1b[200~${copied.at(-1)}\x1b[201~`);
+      const pasted = JSON.parse(await to.serialize()).elements as { type: string }[];
+      expect(pasted.map((e) => e.type)).toEqual(["rectangle"]);
+    } finally {
+      await Promise.all([from.close(), to.close()]);
+    }
+  });
+});
+
 describe("the properties panel in a short view", () => {
   it("scrolls with the wheel to the controls below its edge", async () => {
     const view = await open(readScene("tests/fixtures/one-box.excalidraw"), {
