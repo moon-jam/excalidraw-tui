@@ -26,9 +26,11 @@ export function readScene(path: string): Scene {
   return parseScene(readFileSync(path, "utf8"), path);
 }
 
-// Write to a sibling file first, so a crash mid-write never leaves a truncated drawing.
+// Write to a sibling file first, so a crash mid-write never leaves a truncated drawing. wx
+// refuses a file or symlink already at that name, which in a shared directory someone else
+// could have put there.
 export function writeScene(path: string, json: string): void {
   const temporary = `${path}.tmp-${process.pid}`;
-  writeFileSync(temporary, json.endsWith("\n") ? json : `${json}\n`);
+  writeFileSync(temporary, json.endsWith("\n") ? json : `${json}\n`, { flag: "wx" });
   renameSync(temporary, path);
 }

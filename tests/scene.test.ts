@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,5 +17,15 @@ describe("scene files", () => {
     writeScene(path, '{"type":"excalidraw","elements":[]}');
     expect(readFileSync(path, "utf8")).toBe('{"type":"excalidraw","elements":[]}\n');
     expect(readdirSync(dir)).toEqual(["d.excalidraw"]);
+  });
+
+  it("does not write through a symlink planted at its temporary file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "scene-"));
+    const victim = join(dir, "victim");
+    writeFileSync(victim, "keep");
+    const path = join(dir, "d.excalidraw");
+    symlinkSync(victim, `${path}.tmp-${process.pid}`);
+    expect(() => writeScene(path, '{"type":"excalidraw","elements":[]}')).toThrow(/EEXIST/);
+    expect(readFileSync(victim, "utf8")).toBe("keep");
   });
 });

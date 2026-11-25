@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Frame } from "./editor.ts";
@@ -30,6 +30,7 @@ export class Terminal {
   private onReport?: () => void;
   private listener?: (event: InputEvent) => void;
   private written = 0;
+  private frames = "";
   private ime?: { row: number; column: number };
   private active = false;
 
@@ -51,6 +52,9 @@ export class Terminal {
 
   enter(): void {
     this.active = true;
+    // Frames go to a directory only this user can enter: a predictable name in a shared /tmp
+    // would let another user plant a symlink there that the next write follows.
+    this.frames = mkdtempSync(join(tmpdir(), "tty-graphics-protocol-excalidraw-tui-"));
     this.input.setRawMode(true);
     this.input.setEncoding("utf8");
     this.input.on("data", this.handleData);
@@ -62,6 +66,7 @@ export class Terminal {
     if (!this.active) return;
     this.active = false;
     this.output.write(LEAVE);
+    rmSync(this.frames, { recursive: true, force: true });
     this.input.off("data", this.handleData);
     this.input.setRawMode(false);
     this.input.pause();
@@ -102,10 +107,7 @@ export class Terminal {
     if (!this.active) return;
     const id = frame.layer === "scene" ? 1 : 2;
     this.written += 1;
-    const path = join(
-      tmpdir(),
-      `tty-graphics-protocol-excalidraw-tui-${process.pid}-${id}-${this.written}.rgba`,
-    );
+    const path = join(this.frames, `${id}-${this.written}.rgba`);
     writeFileSync(path, frame.data);
     if (frame.rect) {
       this.output.write(editFile(id, path, frame.rect) + this.park());

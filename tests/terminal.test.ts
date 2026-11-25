@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { existsSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Terminal } from "../src/terminal.ts";
 
@@ -44,5 +46,18 @@ describe("the cursor, where kitty draws an input method's preedit", () => {
     expect(written.join("")).toMatch(/a=T,[^;]*i=1,[^;]*z=-2,/);
     expect(written.join("")).toMatch(/a=T,[^;]*i=2,[^;]*z=-1,/);
     terminal.leave();
+  });
+});
+
+describe("the files kitty reads frames from", () => {
+  it("live in a directory only this user can enter, removed on leaving", () => {
+    const { terminal, written } = fake();
+    terminal.draw({ layer: "scene", width: 2, height: 1, data: Buffer.alloc(8) });
+    const encoded = /a=T,[^;]*;([A-Za-z0-9+/=]*)/.exec(written.join(""))?.[1] ?? "";
+    const directory = dirname(Buffer.from(encoded, "base64").toString());
+    expect(directory).toContain("tty-graphics-protocol");
+    expect(statSync(directory).mode & 0o777).toBe(0o700);
+    terminal.leave();
+    expect(existsSync(directory)).toBe(false);
   });
 });
