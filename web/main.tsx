@@ -3,8 +3,6 @@ import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
 
-// The page src/editor.ts runs in a jsdom window. Everything the Node side needs goes through
-// window.tui.
 type View = { transparent: boolean; theme: "light" | "dark" };
 type SceneData = { appState?: Partial<AppState> } & Record<string, unknown>;
 
@@ -20,7 +18,6 @@ type Bridge = {
   serialize(): string;
   version(): number;
   exportPng(scale: number): Promise<Uint8Array>;
-  // For the text caret, which src/editor.ts draws: the text element being edited, and the view.
   editingText(): EditingText | null;
 };
 export type EditingText = {
@@ -33,7 +30,6 @@ export type EditingText = {
 const TRANSPARENT = "transparent";
 const view: View = window.__view ?? { transparent: false, theme: "light" };
 const scene = window.__scene ?? null;
-// The drawing's own background. The terminal view draws none, but saves and exports keep it.
 const background = scene?.appState?.viewBackgroundColor ?? "#ffffff";
 
 function savedAppState(api: ExcalidrawImperativeAPI): AppState {

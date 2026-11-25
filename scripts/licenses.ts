@@ -1,5 +1,3 @@
-// dist/THIRD_PARTY_LICENSES: the license of every npm package bundled into dist/ and of every
-// font shipped in dist/web/fonts. scripts/build.ts writes it after bundling.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
@@ -112,8 +110,6 @@ export function thirdPartyLicenses(metafiles: Metafile[], fontsDir: string): str
   return `${parts.join(`\n\n${RULE}\n\n`)}\n`;
 }
 
-// The package folders of every input esbuild bundled, as node_modules/name or
-// node_modules/@scope/name, nested ones included.
 function packageDirs(metafiles: Metafile[]): string[] {
   const dirs = new Set<string>();
   for (const metafile of metafiles) {

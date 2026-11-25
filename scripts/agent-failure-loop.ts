@@ -11,7 +11,6 @@ const MESSAGE =
   "Your fixes probably share a wrong assumption. Write that assumption in one " +
   "sentence and test it directly before you write another fix.";
 
-// Record this run in the state file and return the reminder to show, if any.
 export function update(output: string, state: string): string | undefined {
   const found = [...output.matchAll(/^failed gates: (.*)$/gm)];
   const gates = found.at(-1)?.[1]?.trim();

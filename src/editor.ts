@@ -16,14 +16,11 @@ export type EditorOptions = {
   scene: Scene | null;
   viewport: Viewport;
   webDir: string;
-  // Draw no background, so kitty shows the terminal's own background behind the drawing.
   transparent?: boolean;
   theme?: "light" | "dark";
 };
 
-// A picture for the terminal, raw 8-bit RGBA with straight alpha, for one of two kitty images:
-// the drawing, and the controls above it. With rect, data holds only that rectangle of the
-// image, to overwrite in the image kitty already has.
+// Raw 8-bit RGBA with straight alpha, as kitty's f=32 takes it.
 export type Frame = {
   layer: "scene" | "controls";
   width: number;
@@ -33,7 +30,6 @@ export type Frame = {
 };
 
 const WHEEL_STEP = 60;
-// The 2D context methods that change pixels. A call to any of them means a new frame.
 const PAINT = [
   "clearRect",
   "fillRect",
@@ -51,9 +47,6 @@ const BUTTONS = {
   right: { button: 2, bit: 2 },
 };
 
-// The real Excalidraw editor running in this process: the page bundle from web/main.tsx runs
-// in a jsdom window, and @napi-rs/canvas draws its canvases. Input arrives as DOM events, and
-// frames are the canvases' pixels, so no browser and no PNG encoding is involved.
 export class Editor {
   private window: DOMWindow;
   private scheduler: Scheduler;
@@ -62,7 +55,6 @@ export class Editor {
   private composite: CanvasRenderingContext2D;
   private dark: boolean;
   private frameListener?: (frame: Frame) => void;
-  // What kitty shows now: the drawing (image 1) and the controls above it (image 2).
   private lastScene?: { pixels: Buffer; width: number; height: number };
   private lastControls?: Buffer;
   private dirty = true;
@@ -74,7 +66,6 @@ export class Editor {
   // The element a press went to, which gets the moves and the release until the button comes
   // up, as with pointer capture.
   private pressed?: Element;
-  // The middle of the text caret in the frame's pixels, while text is being edited.
   private caretAt?: { x: number; y: number };
 
   private constructor(page: Page) {
@@ -126,7 +117,6 @@ export class Editor {
     return this.window.tui?.version() ?? 0;
   }
 
-  // The drawing as a PNG at scale, with its background, drawn by Excalidraw's own export.
   async exportPng(scale: number): Promise<Buffer> {
     const png = await this.window.tui?.exportPng(scale);
     if (!png) throw new Error("The editor is gone, so there is nothing to export.");
@@ -191,7 +181,6 @@ export class Editor {
     await this.settle();
   }
 
-  // Where the text caret is in the frame's pixels, or undefined when no text is being edited.
   caret(): { x: number; y: number } | undefined {
     return this.caretAt;
   }
@@ -206,8 +195,6 @@ export class Editor {
     this.window.close();
   }
 
-  // Wait until React and Excalidraw have nothing left to run right away and the frame for
-  // what they drew has gone out.
   private async settle(): Promise<void> {
     do await new Promise((resolve) => setImmediate(resolve));
     while (this.scheduler.busy() || this.flushQueued);
@@ -224,9 +211,8 @@ export class Editor {
     setImmediate(tick);
   }
 
-  // Draw Excalidraw's canvases onto one, bottom first, and send kitty what changed: only the
-  // changed rectangle of the drawing, and the controls only when they were redrawn. Writing
-  // the whole 2394x1560 drawing took about 10 ms a frame; a drag usually changes a fraction.
+  // Writing the whole 2394x1560 drawing took about 10 ms a frame, and a drag usually changes a
+  // fraction, so sendScene sends only the changed rectangle.
   private flush(): void {
     if (!this.dirty || !this.frameListener) return;
     this.dirty = false;
@@ -283,7 +269,6 @@ export class Editor {
     return canvas;
   }
 
-  // Event fields shared by pointer, mouse, and wheel events at a terminal pixel position.
   private pointer(event: { x: number; y: number; mods: Mods }) {
     const x = event.x / this.size.scale;
     const y = event.y / this.size.scale;
@@ -300,10 +285,7 @@ export class Editor {
     };
   }
 
-  // Send what a browser sends for a mouse action to the element under the pointer, which is
-  // one of Excalidraw's controls or else the canvas: pointer events, then mouse events, then a
-  // click and, for a second click in place, a dblclick. A right press also opens the context
-  // menu, as on macOS.
+  // A right press opens the context menu, as on macOS.
   private mouse(event: Extract<InputEvent, { kind: "mouse" }>): void {
     const canvas = this.canvas();
     const { PointerEvent, MouseEvent } = this.window;
@@ -344,7 +326,6 @@ export class Editor {
       }
       return;
     }
-    // A click goes where both the press and the release were.
     if (target !== over) return;
     target.dispatchEvent(new MouseEvent("click", { ...init, detail }));
     if (detail === 2) target.dispatchEvent(new MouseEvent("dblclick", { ...init, detail }));
@@ -387,8 +368,6 @@ export class Editor {
     target.dispatchEvent(new this.window.Event("change", { bubbles: true }));
   }
 
-  // Send the keyboard event to the focused element. In the textarea Excalidraw edits text in,
-  // a key the page did not handle then does what it does in a browser's textarea.
   private key(event: Extract<InputEvent, { kind: "key" }>): void {
     const { document, KeyboardEvent } = this.window;
     const target = document.activeElement ?? document.body;
@@ -430,8 +409,6 @@ export class Editor {
     }
   }
 
-  // A text field the keys type into: the textarea Excalidraw edits text in, or an input such
-  // as the color picker's hex code.
   private editable(element: Element): element is HTMLTextAreaElement | HTMLInputElement {
     const { HTMLTextAreaElement, HTMLInputElement } = this.window;
     return (
@@ -440,9 +417,6 @@ export class Editor {
     );
   }
 
-  // A paste or IME commit goes into the text being edited. A paste outside text editing goes
-  // to Excalidraw, which adds it as a text element, or as shapes when it holds Excalidraw's
-  // clipboard JSON.
   private text(event: Extract<InputEvent, { kind: "text" }>): void {
     const { document } = this.window;
     const area = document.activeElement;
@@ -462,7 +436,6 @@ export class Editor {
     }
   }
 
-  // Send a new frame although no canvas changed, as when only the caret moved.
   private repaint(): void {
     this.dirty = true;
     this.queueFlush();
@@ -532,7 +505,6 @@ const HUE_180 = [
   [0.426, 1.43, -0.856],
 ] as const;
 const ZEROS = Buffer.alloc(4096);
-// Changes the pixels in place and returns them.
 export function darken(rgba: Buffer): Buffer {
   const pixels = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
   const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
@@ -555,9 +527,6 @@ export function darken(rgba: Buffer): Buffer {
   return rgba;
 }
 
-// What a key does in a browser's textarea, for the keys a text label needs: typing, Enter for
-// a new line, Backspace and Delete, the arrows, Home and End, with Shift to select, and
-// Cmd+A or Ctrl+A to select everything.
 // shortcut: no word-wise moves or deletes (Alt or Ctrl with an arrow or Backspace), and no
 // textarea undo; add them if people miss them.
 function editText(area: HTMLTextAreaElement | HTMLInputElement, key: string, mods: Mods): void {
@@ -705,8 +674,6 @@ export function domCode(key: string): string {
   return [...key].length === 1 ? "" : key;
 }
 
-// What Excalidraw copies, for its own pastes and for the terminal to put on the system
-// clipboard.
 type Clipboard = { text: string; onCopy?: (text: string) => void };
 
 type Page = {
@@ -781,7 +748,6 @@ async function openPage(options: EditorOptions): Promise<Page> {
   };
 }
 
-// Call onPaint whenever a canvas created from now on changes pixels.
 function watchPaint(window: DOMWindow, onPaint: () => void): void {
   const prototype = window.HTMLCanvasElement.prototype;
   const getContext = prototype.getContext;
@@ -814,7 +780,6 @@ function watchPaint(window: DOMWindow, onPaint: () => void): void {
   } as typeof getContext;
 }
 
-// What a browser has and jsdom does not, so Excalidraw runs as it does in Chrome.
 function stubBrowser(window: DOMWindow, size: Viewport, clipboard: Clipboard): void {
   const define = (target: object, values: Record<string, () => unknown>) => {
     for (const [name, get] of Object.entries(values)) {
@@ -862,7 +827,7 @@ function stubBrowser(window: DOMWindow, size: Viewport, clipboard: Clipboard): v
       unobserve() {}
       disconnect() {}
     },
-    // Fonts come from registerFont, so a FontFace only has to say it loaded.
+    // Fonts come from registerFonts, so a FontFace only has to say it loaded.
     FontFace: class {
       family: string;
       status = "loaded";
@@ -1001,7 +966,6 @@ class Scheduler {
     });
   }
 
-  // Work is waiting that runs without a delay.
   busy(): boolean {
     return this.tasks.size > 0 || this.immediate !== undefined;
   }

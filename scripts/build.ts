@@ -8,7 +8,6 @@ const watch = process.argv.includes("--watch");
 
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist/web", { recursive: true });
-// Excalidraw's fonts, which src/fonts.ts registers with @napi-rs/canvas.
 cpSync("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "dist/web/fonts", {
   recursive: true,
 });

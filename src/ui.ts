@@ -14,8 +14,6 @@ type Shadow = { y: number; blur: number; color: string };
 type Icon = { svg: Element; color: string; fill?: string; size: number };
 type Label = { value: string; font: string; color: string; x: number; y: number; align?: "center" };
 
-// One box to paint, in CSS pixels, like a CSS box: background, border, shadow, an icon centered
-// in it, and a line of text. element receives the mouse events in the box.
 type Item = {
   box: Box;
   element?: Element;
@@ -29,7 +27,6 @@ type Item = {
   // The dark theme's color filter, which Excalidraw also applies to color swatches.
   filter?: string;
   checker?: boolean;
-  // A triangle filling the box and pointing left, for a popover's arrow.
   arrow?: boolean;
   clip?: Box;
 };
@@ -117,7 +114,6 @@ const TOOLS = [
 const HIDDEN_MENU_ITEMS = new Set(["copyAsPng", "copyAsSvg", "addToLibrary"]);
 
 export class Overlay {
-  // Where the last right-click opened the context menu, in CSS pixels.
   menuAt = { x: 0, y: 0 };
   private items: Item[] = [];
   private stale = true;
@@ -131,8 +127,6 @@ export class Overlay {
   private size: { width: number; height: number };
   private theme: Theme;
   private measure: SKRSContext2D;
-  // The controls drawn at the screen's pixels, redrawn only when they change, since their
-  // shadows and icons take longer to draw than a frame.
   private layer: Canvas;
   private layerDrawn = false;
   // What the layer shows, to skip repainting when Excalidraw's HTML changed but the controls
@@ -140,7 +134,6 @@ export class Overlay {
   private drawnSignature = "";
   private Image: typeof CanvasImage;
 
-  // size is the view's size in CSS pixels, read at each layout.
   constructor(
     window: DOMWindow,
     size: { width: number; height: number },
@@ -155,7 +148,6 @@ export class Overlay {
     this.measure = canvas.layer.getContext("2d");
   }
 
-  // The HTML or the view changed, so place the controls again before the next use.
   invalidate(): void {
     this.stale = true;
   }
@@ -166,7 +158,6 @@ export class Overlay {
     this.drawnSignature = "";
   }
 
-  // Every control from Excalidraw's HTML as it is now.
   private layout(): Item[] {
     if (!this.stale) return this.items;
     this.stale = false;
@@ -187,7 +178,6 @@ export class Overlay {
     return this.items;
   }
 
-  // The element of the control under x, y, or undefined when the point is on the canvas.
   elementAt(x: number, y: number): Element | undefined {
     const items = this.layout();
     for (let index = items.length - 1; index >= 0; index--) {
@@ -199,12 +189,10 @@ export class Overlay {
     return undefined;
   }
 
-  // The box of a control's element, for a slider's value at a point.
   boxOf(element: Element): Box | undefined {
     return this.layout().find((item) => item.element === element)?.box;
   }
 
-  // Track the pointer for hover highlights. Returns whether the highlight changed.
   hover(x: number, y: number): boolean {
     const element = this.elementAt(x, y);
     if (element === this.hovered) return false;
@@ -213,7 +201,6 @@ export class Overlay {
     return true;
   }
 
-  // Scroll the properties panel when the wheel turns over it. Returns whether it was over it.
   scroll(x: number, y: number, dy: number): boolean {
     const list = this.layout().find((item) =>
       item.element?.classList.contains("ScrollableList__wrapper"),
@@ -230,8 +217,6 @@ export class Overlay {
     return true;
   }
 
-  // The controls at the screen's pixels when they changed since the last call, else undefined.
-  // They are their own kitty image above the drawing, so an unchanged layer is not sent again.
   render(scale: number): Canvas | undefined {
     const items = this.layout();
     const width = Math.round(this.size.width * scale);
@@ -375,8 +360,6 @@ export class Overlay {
     return this.measure.measureText(value).width;
   }
 
-  // The toolbar: an island centered at the top with the tool lock, a divider, and the tools, and
-  // under it the hint Excalidraw shows for the current tool.
   private toolbar(document: Document, width: number): Item[] {
     const bar = document.querySelector(".App-toolbar");
     if (!bar) return [];
@@ -463,8 +446,6 @@ export class Overlay {
     return items;
   }
 
-  // The properties panel for the selected shapes or the active tool: a column of labeled rows
-  // of color swatches, buttons, and the opacity slider, scrolled when taller than the view.
   private panel(document: Document, height: number): Item[] {
     const panel = document.querySelector(".App-menu__left");
     const column = panel?.querySelector(".panelColumn");
@@ -505,7 +486,6 @@ export class Overlay {
         });
         x += 40;
       }
-      // The font picker's button, after a divider, on the row of the three font buttons.
       const trigger = list.parentElement?.querySelector(":scope > div > button.properties-trigger");
       if (trigger) {
         const svg = trigger.querySelector("svg");
@@ -562,7 +542,6 @@ export class Overlay {
     return [{ box, element: panel, fill: t.island, radius: 8, shadows: ISLAND_SHADOW }, ...items];
   }
 
-  // A color swatch, and for the active top pick the ring 2px outside it.
   private swatch(button: Element, x: number, y: number, size: number, radius = 4): Item[] {
     const color = /--swatch-color:\s*([^;]+)/.exec(button.getAttribute("style") ?? "")?.[1] ?? "";
     const t = this.theme;
@@ -632,7 +611,6 @@ export class Overlay {
     ];
   }
 
-  // Bottom left: zoom out, the zoom level (a click resets it), zoom in, then undo and redo.
   private footer(document: Document, height: number): Item[] {
     const zoom = document.querySelector(".zoom-actions");
     const history = document.querySelector(".undo-redo-buttons");
@@ -709,7 +687,6 @@ export class Overlay {
     }
     const bottom = Math.max(0, ...items.map((item) => item.box.y + item.box.height));
     const top = Math.max(8, Math.min(y, height - bottom - 8));
-    // Excalidraw's properties popovers point at their button.
     const arrow: Item[] = picker
       ? []
       : [
@@ -728,8 +705,6 @@ export class Overlay {
     }));
   }
 
-  // Excalidraw's color picker: the palette with each color's key, the shades of the chosen
-  // color, and the hex code, in an island 208 pixels wide.
   private colorPicker(root: Element): Item[] {
     const t = this.theme;
     const items: Item[] = [];
@@ -747,7 +722,6 @@ export class Overlay {
         const box = { x: 20, y: y + 8, width: 168, height: 34 };
         items.push({ box, element: input, border: t.divider, radius: 8 });
         items.push(...this.field(input, "#", 20, y + 8));
-        // The eye dropper, after a divider, picks a color from the canvas.
         const dropper = section.querySelector(".excalidraw-eye-dropper-trigger");
         const svg = dropper?.querySelector("svg");
         if (dropper && svg) {
@@ -814,8 +788,6 @@ export class Overlay {
     ];
   }
 
-  // A text input drawn as Excalidraw shows it: a prefix (the color picker's "#"), the value,
-  // and a caret while it has focus.
   private field(input: HTMLInputElement, prefix: string, x: number, y: number): Item[] {
     const t = this.theme;
     const font = `14px ${FONT}`;
@@ -837,8 +809,6 @@ export class Overlay {
     return items;
   }
 
-  // A picker such as the arrowheads': a grid of buttons with their keys, four to a row, and
-  // a "More options" row that shows the rest.
   private picker(root: Element): Item[] {
     const t = this.theme;
     const items: Item[] = [];
@@ -897,8 +867,6 @@ export class Overlay {
     ];
   }
 
-  // The font picker: a search field over a scrolling list of fonts in groups, each font's name
-  // written in that font.
   private fontPicker(root: Element, list: Element): Item[] {
     const t = this.theme;
     const items: Item[] = [];
@@ -984,7 +952,6 @@ export class Overlay {
     ];
   }
 
-  // While the eye dropper picks a color, a swatch of the color under the pointer follows it.
   private eyeDropper(document: Document): Item[] {
     const preview = document.querySelector<HTMLElement>(".excalidraw-eye-dropper-preview");
     if (!preview) return [];
@@ -1108,7 +1075,6 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-// Break text into lines no wider than width, at spaces.
 export function wrap(text: string, width: number, measure: (line: string) => number): string[] {
   const lines: string[] = [];
   let line = "";

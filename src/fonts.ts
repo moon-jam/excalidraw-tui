@@ -42,7 +42,6 @@ export function registerFonts(canvas: typeof import("@napi-rs/canvas"), dir: str
   if (!canvas.GlobalFonts.has("Helvetica") && liberation) CHUNKS.set("Helvetica", liberation);
 }
 const expanded = new Map<string, string>();
-// A CSS font with each chunked family replaced by the list of its files.
 export function expandFont(font: string): string {
   let out = expanded.get(font);
   if (out === undefined) {

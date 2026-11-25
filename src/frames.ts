@@ -9,8 +9,6 @@ function words(pixels: Buffer): Uint32Array {
   return new Uint32Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 4);
 }
 
-// The smallest rectangle covering every pixel that differs between two images of the same size,
-// or undefined when they are the same.
 export function changedRect(
   previous: Buffer,
   next: Buffer,
@@ -48,7 +46,6 @@ export function changedRect(
   return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-// The pixels of rect, cut out of an image width pixels wide.
 export function crop(pixels: Buffer, width: number, rect: Rect): Buffer {
   const out = Buffer.allocUnsafe(rect.width * rect.height * 4);
   const rowBytes = rect.width * 4;

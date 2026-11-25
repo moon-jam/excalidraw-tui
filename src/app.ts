@@ -9,8 +9,7 @@ export type AppOptions = { webDir: string; scale?: number };
 
 const HELP = "Ctrl+S save  Ctrl+Q quit";
 
-// Fit the editor to the terminal, leaving the last row for the status line. Retina
-// screens report about twice the pixels per cell, so render at scale 2 there.
+// Retina screens report about twice the pixels per cell, so render at scale 2 there.
 export function viewportFor(capabilities: Capabilities, rows: number, scale?: number): Viewport {
   const { textArea, cell } = capabilities;
   if (!textArea || !cell || !textArea.width || !cell.height) {
@@ -38,7 +37,6 @@ export class Interrupted extends Error {
 export async function run(file: string, options: AppOptions): Promise<void> {
   const scene = existsSync(file) ? readScene(file) : null;
   const terminal = new Terminal();
-  // Signals go through the same cleanup as Ctrl+Q.
   let abort: (error: Error) => void = () => {};
   const aborted = new Promise<never>((_, reject) => {
     abort = reject;
@@ -146,7 +144,6 @@ async function session(
       }
     };
     const pending: InputEvent[] = [];
-    // Runs on the queue, so only one drain runs at a time; later drains find it empty.
     const drain = async () => {
       const next = () => takeNext(pending);
       for (let event = next(); event; event = next()) await handle(event);

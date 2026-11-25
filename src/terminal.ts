@@ -23,7 +23,6 @@ export type Capabilities = {
   backgroundLuminance?: number;
 };
 
-// The kitty terminal: raw input, the image that shows the editor, and a status line.
 export class Terminal {
   private parser = new InputParser();
   private reports: Report[] = [];
@@ -100,9 +99,8 @@ export class Terminal {
     return capabilities;
   }
 
-  // The drawing is image 1 and the controls image 2 above it. A frame with a rect overwrites
-  // that part of the image kitty has. Each write gets its own file, since kitty reads and
-  // deletes it later than the next frame may be written.
+  // Each write gets its own file, since kitty reads and deletes it later than the next frame
+  // may be written.
   draw(frame: Frame): void {
     if (!this.active) return;
     const id = frame.layer === "scene" ? 1 : 2;
@@ -137,7 +135,6 @@ export class Terminal {
     this.output.write(copyToClipboard(text) + this.park());
   }
 
-  // Clear the text and every image, before the editor redraws everything at a new size.
   clear(): void {
     if (!this.active) return;
     this.output.write(`${deleteAllImages()}\x1b[2J`);

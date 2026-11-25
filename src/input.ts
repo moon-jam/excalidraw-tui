@@ -301,7 +301,6 @@ export class InputParser {
   }
 }
 
-// Ctrl or Cmd with key, pressed, or released after an input method swallowed the press.
 export function isShortcut(event: InputEvent, key: string): boolean {
   return (
     event.kind === "key" &&
@@ -313,7 +312,6 @@ export function isShortcut(event: InputEvent, key: string): boolean {
 
 export { NO_MODS };
 
-// The last mouse press, and how many presses in a row landed on the same spot.
 export type Press = { button: string; x: number; y: number; at: number; count: number };
 
 // The terminal reports single presses. Count repeated presses the way a browser does, so a
@@ -335,7 +333,7 @@ export function countPress(
 // The terminal reports every pixel of mouse motion and each move takes the editor about a
 // frame, so a move followed by another is stale. Excalidraw itself handles only the latest
 // drag move in each animation frame, so a freehand stroke loses no more points than in a
-// browser. Take the next event worth sending.
+// browser.
 export function takeNext(queue: InputEvent[]): InputEvent | undefined {
   const stale = (event: InputEvent | undefined) =>
     event?.kind === "mouse" && event.action === "move";
