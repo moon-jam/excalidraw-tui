@@ -47,6 +47,18 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 - 觸控板的雙指縮放沒有作用：macOS 不會把雙指縮放的手勢傳給終端機裡的程式，所以 kitty 沒有東西可以送。請用 Ctrl 加滾輪，或縮放按鈕來縮放。
 - 開著注音等輸入法時，輸入法也會拿走你為了切換工具或用快捷鍵而按的鍵，kitty 只會把這些鍵的放開送給 excalidraw-tui；excalidraw-tui 會依放開的鍵動作，所以工具和快捷鍵照樣能用。那個鍵可能還留在輸入法的組字裡，kitty 會把它顯示在游標的位置，直到你用 Escape 或 Backspace 清掉：輸入法在系統裡執行，excalidraw-tui 碰不到它。
 
+## 開啟別人給的繪圖
+
+.excalidraw 檔是資料，excalidraw-tui 也把別人給的檔案當資料處理：
+
+- 繪圖裡的任何內容都不會被當成程式執行。Excalidraw 在 jsdom 裡執行，頁面腳本、行內事件處理器和 `javascript:` 連結都是關閉的，excalidraw-tui 也不會啟動其他程式。
+- 不會有資料離開這台電腦。jsdom 不載入任何網址，excalidraw-tui 也封鎖了它剩下的網路 API。嵌入的網頁不會載入，連結也不會開啟。
+- 圖片只來自繪圖本身。圖片如果寫的是檔案路徑或網址，而不是內嵌的資料，就只顯示佔位圖，所以繪圖沒辦法把你磁碟上的圖片讀進匯出的檔案。
+- 繪圖裡的文字或檔名沒辦法對終端機送出跳脫序列：狀態列和錯誤訊息會把控制字元印成 `\x1b` 之類的文字。
+- 給 kitty 的畫面寫在只有你能進入的暫存目錄裡；存檔時先在繪圖旁邊寫一個新檔再取代原檔，如果那個檔名已經被放了符號連結，就拒絕寫入。
+
+非常大或巢狀很深的繪圖仍然可能讓 excalidraw-tui 變慢或用光記憶體，在瀏覽器裡也一樣。
+
 ## 運作方式
 
 [docs/architecture.md](docs/architecture.md) 從按下一個鍵開始，一路說明它經過終端機、CLI 和在 jsdom 視窗裡執行的 Excalidraw，再變成一張畫面回來的過程。[docs/parity.md](docs/parity.md) 記錄了 excalidraw-tui 不再使用瀏覽器之前，和 Chrome 逐像素比較的結果。

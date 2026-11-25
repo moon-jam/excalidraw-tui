@@ -47,6 +47,18 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 - Pinch-to-zoom on a trackpad does nothing: macOS does not pass pinch gestures to programs in a terminal, so kitty has nothing to send. Zoom with Ctrl and the wheel, or with the zoom buttons.
 - With an input method such as Zhuyin on, the input method also takes the keys you press for tools and shortcuts, so kitty sends excalidraw-tui only their release; excalidraw-tui acts on the release, so the tool or shortcut still works. The key may stay in the input method's composition, which kitty shows at the cursor, until you clear it with Escape or Backspace: the input method runs in the system, where excalidraw-tui cannot reach it.
 
+## Opening drawings from others
+
+A .excalidraw file is data, and excalidraw-tui treats one from someone else that way:
+
+- Nothing in a drawing runs as code. Excalidraw runs in jsdom with page scripts, inline event handlers, and `javascript:` links turned off, and excalidraw-tui starts no other program.
+- Nothing leaves the machine. jsdom loads no URL, and excalidraw-tui blocks the network APIs it has. Embedded web pages are not loaded and links do not open.
+- Images come only from the drawing itself. An image that names a file path or URL instead of embedding its data is shown as a placeholder, so a drawing cannot read a picture from your disk into an export.
+- Text from a drawing or a file name cannot send the terminal escape sequences: the status line and error messages print control characters as `\x1b` and the like.
+- The frames for kitty go to a temporary directory only you can enter, and saving writes a new file next to the drawing before replacing it, refusing a symlink planted at that name.
+
+A huge or deeply nested drawing can still make excalidraw-tui slow or run out of memory, as it can in a browser.
+
 ## How it works
 
 [docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Excalidraw running in a jsdom window, and back as a frame. [docs/parity.md](docs/parity.md) records the pixel-by-pixel comparison with Chrome made before excalidraw-tui stopped using a browser.
