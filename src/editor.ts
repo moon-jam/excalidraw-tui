@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
+import { Script } from "node:vm";
 import type { DOMWindow } from "jsdom";
+import { cacheDir } from "./cache.ts";
 import { expandFont, loadGlyphs, registerFonts } from "./fonts.ts";
 import { changedRect, crop, type Rect } from "./frames.ts";
 import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
@@ -104,6 +106,7 @@ export class Editor {
     }
     const editor = new Editor(page);
     await editor.settle();
+    page.saveCode();
     return editor;
   }
 
@@ -686,6 +689,7 @@ type Page = {
   overlay: Overlay;
   clipboard: Clipboard;
   onPaint(listener: () => void): void;
+  saveCode(): void;
 };
 
 async function openPage(options: EditorOptions): Promise<Page> {
@@ -733,7 +737,16 @@ async function openPage(options: EditorOptions): Promise<Page> {
     __scene: options.scene,
     __view: { transparent: options.transparent ?? false, theme: options.theme ?? "light" },
   });
-  window.eval(readFileSync(join(options.webDir, "main.js"), "utf8"));
+  // V8 checks that cached code matches the source and its own version, and rejects it if not.
+  const dir = cacheDir();
+  const cache = dir && join(dir, "main.js.v8");
+  let cachedData: Buffer | undefined;
+  try {
+    cachedData = cache ? readFileSync(cache) : undefined;
+  } catch {}
+  const source = readFileSync(join(options.webDir, "main.js"), "utf8");
+  const script = new Script(source, { filename: "main.js", cachedData });
+  script.runInContext(dom.getInternalVMContext());
   return {
     window,
     scheduler,
@@ -746,6 +759,14 @@ async function openPage(options: EditorOptions): Promise<Page> {
       layer: canvas.createCanvas(1, 1),
     }),
     onPaint: (listener) => paintListeners.push(listener),
+    // After the first frame, so the cache also holds the functions compiled to draw it.
+    saveCode() {
+      if (!cache || (cachedData && !script.cachedDataRejected)) return;
+      try {
+        writeFileSync(`${cache}.${process.pid}`, script.createCachedData());
+        renameSync(`${cache}.${process.pid}`, cache);
+      } catch {}
+    },
   };
 }
 

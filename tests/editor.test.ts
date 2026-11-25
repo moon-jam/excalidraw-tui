@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { DOMWindow } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { domCode, domKey, Editor, type Frame, keyMods, wrappedIndex } from "../src/editor.ts";
@@ -286,6 +286,25 @@ describe("saving", () => {
     } finally {
       await view.close();
     }
+  });
+});
+
+describe("the compiled code cache", () => {
+  it("is replaced when it is damaged, and excalidraw-tui still runs", () => {
+    const home = mkdtempSync(join(tmpdir(), "cache-"));
+    const cache = join(home, "excalidraw-tui", "main.js.v8");
+    mkdirSync(dirname(cache), { recursive: true });
+    writeFileSync(cache, "not V8 code");
+    const out = join(home, "d.png");
+    execFileSync(
+      "node",
+      ["dist/cli.js", "export", "tests/fixtures/one-box.excalidraw", "--out", out],
+      {
+        env: { ...process.env, XDG_CACHE_HOME: home },
+      },
+    );
+    expect(statSync(out).size).toBeGreaterThan(0);
+    expect(statSync(cache).size).toBeGreaterThan(100_000);
   });
 });
 

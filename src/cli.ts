@@ -1,8 +1,10 @@
 import { writeFileSync } from "node:fs";
+import module from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Interrupted, run } from "./app.ts";
+import { cacheDir } from "./cache.ts";
 import { Editor } from "./editor.ts";
 import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
@@ -33,6 +35,8 @@ export async function exportPng(input: string, output: string, scale: number) {
 }
 
 async function main(argv: string[]): Promise<void> {
+  const dir = cacheDir();
+  if (dir) module.enableCompileCache?.(join(dir, "node"));
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
