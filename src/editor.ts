@@ -930,19 +930,22 @@ function dataImage(canvas: typeof import("@napi-rs/canvas")) {
   const Base = canvas.Image as unknown as new () => { naturalWidth: number };
   return class extends Base {
     #src = "";
-    #handlers: { load?: (() => void) | null; error?: ((error: Error) => void) | null } = {};
-    // napi calls handlers it can see synchronously inside the src setter, where reading the
-    // image throws, so it sees none and this class calls them.
+    #handlers: { load?: (() => void) | null; error?: ((error: unknown) => void) | null } = {};
+    // napi decodes now or later and calls these when it is done. It may call them inside the
+    // src setter, where reading the image throws, so they hand off to the page's handlers on
+    // the next turn of the event loop.
+    #loaded = () => setTimeout(() => this.#handlers.load?.());
+    #failed = (error: unknown) => setTimeout(() => this.#handlers.error?.(error));
     get onload() {
-      return null;
+      return this.#loaded;
     }
     set onload(handler: (() => void) | null) {
       this.#handlers.load = handler;
     }
     get onerror() {
-      return null;
+      return this.#failed;
     }
-    set onerror(handler: ((error: Error) => void) | null) {
+    set onerror(handler: ((error: unknown) => void) | null) {
       this.#handlers.error = handler;
     }
     get src() {
@@ -951,15 +954,15 @@ function dataImage(canvas: typeof import("@napi-rs/canvas")) {
     set src(value: string) {
       this.#src = String(value);
       const header = /^data:[^,]*;base64,/.exec(this.#src);
-      if (header) {
-        try {
-          const bytes = Buffer.from(this.#src.slice(header[0].length), "base64");
-          Reflect.set(Base.prototype, "src", bytes, this);
-        } catch {}
+      if (!header) {
+        this.#failed(new Error("only base64 data: URLs load"));
+        return;
       }
-      const loaded = header !== null && this.naturalWidth > 0;
-      setTimeout(() =>
-        loaded ? this.#handlers.load?.() : this.#handlers.error?.(new Error("not an image")),
+      Reflect.set(
+        Base.prototype,
+        "src",
+        Buffer.from(this.#src.slice(header[0].length), "base64"),
+        this,
       );
     }
   };
