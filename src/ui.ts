@@ -543,13 +543,10 @@ export class Overlay {
     this.panelOverflow = Math.max(0, contentHeight - panelHeight);
     this.panelScroll = Math.min(this.panelScroll, this.panelOverflow);
     const box = { x: 16, y: top, width: 200, height: panelHeight };
-    const clip = { x: 16, y: top, width: 200, height: panelHeight };
-    for (const item of items) {
-      item.box = { ...item.box, y: item.box.y + top + 12 - this.panelScroll };
-      if (item.label) item.label = { ...item.label, y: item.label.y + top + 12 - this.panelScroll };
-      item.clip = clip;
-    }
-    return [{ box, element: panel, fill: t.island, radius: 8, shadows: ISLAND_SHADOW }, ...items];
+    return [
+      { box, element: panel, fill: t.island, radius: 8, shadows: ISLAND_SHADOW },
+      ...items.map((item) => ({ ...moved(item, 0, top + 12 - this.panelScroll), clip: box })),
+    ];
   }
 
   private swatch(button: Element, x: number, y: number, size: number, radius = 4): Item[] {
@@ -695,8 +692,7 @@ export class Overlay {
     } else if (fonts) {
       items = this.fontPicker(content, fonts);
     }
-    const bottom = Math.max(0, ...items.map((item) => item.box.y + item.box.height));
-    const top = Math.max(8, Math.min(y, height - bottom - 8));
+    const top = Math.max(8, Math.min(y, height - bottomOf(items) - 8));
     const arrow: Item[] = picker
       ? []
       : [
@@ -707,12 +703,7 @@ export class Overlay {
             arrow: true,
           },
         ];
-    return arrow.concat(items).map((item) => ({
-      ...item,
-      box: item.arrow ? item.box : { ...item.box, x: item.box.x + x, y: item.box.y + top },
-      clip: item.clip && { ...item.clip, x: item.clip.x + x, y: item.clip.y + top },
-      label: item.label && { ...item.label, x: item.label.x + x, y: item.label.y + top },
-    }));
+    return [...arrow, ...items.map((item) => moved(item, x, top))];
   }
 
   private colorPicker(root: Element): Item[] {
@@ -1053,31 +1044,17 @@ export class Overlay {
         for (const part of parts) {
           const partW = partWidth(part);
           const keyY = rowY + (rowHeight - 26) / 2;
-          placed.push(
-            part.key
-              ? {
-                  box: { x: keyX, y: keyY, width: partW, height: 26 },
-                  fill: t.listSelected,
-                  radius: 6,
-                  label: {
-                    value: part.value,
-                    font: `10px ${FONT}`,
-                    color: t.text,
-                    x: keyX + 8,
-                    y: keyY + 17,
-                  },
-                }
-              : {
-                  box: { x: keyX, y: keyY, width: partW, height: 26 },
-                  label: {
-                    value: part.value,
-                    font: `14px ${FONT}`,
-                    color: t.text,
-                    x: keyX,
-                    y: keyY + 18,
-                  },
-                },
-          );
+          placed.push({
+            box: { x: keyX, y: keyY, width: partW, height: 26 },
+            ...(part.key ? { fill: t.listSelected, radius: 6 } : {}),
+            label: {
+              value: part.value,
+              font: part.key ? `10px ${FONT}` : `14px ${FONT}`,
+              color: t.text,
+              x: part.key ? keyX + 8 : keyX,
+              y: keyY + (part.key ? 17 : 18),
+            },
+          });
           keyX += partW + 4;
         }
         rowY += rowHeight;
@@ -1096,8 +1073,6 @@ export class Overlay {
       });
       return placed;
     };
-    const bottom = (placed: Item[]) =>
-      Math.max(...placed.map((item) => item.box.y + item.box.height));
     const tools = dialog.querySelector(".HelpDialog__island--tools");
     const view = dialog.querySelector(".HelpDialog__island--view");
     const editor = dialog.querySelector(".HelpDialog__island--editor");
@@ -1105,23 +1080,19 @@ export class Overlay {
       if (twoColumns) {
         // The editor island spans both rows; CSS grid spreads its extra height over the two.
         const first = island(tools, { x: left, y });
-        const second = island(view, { x: left, y: bottom(first) + 32 });
+        const second = island(view, { x: left, y: bottomOf(first) + 32 });
         const right = island(editor, { x: left + columnWidth + 24, y });
-        const extra = Math.max(0, bottom(right) - bottom(second));
-        for (const item of second) {
-          item.box = { ...item.box, y: item.box.y + extra / 2 };
-          if (item.label) item.label = { ...item.label, y: item.label.y + extra / 2 };
-        }
-        items.push(...first, ...second, ...right);
+        const extra = Math.max(0, bottomOf(right) - bottomOf(second));
+        items.push(...first, ...second.map((item) => moved(item, 0, extra / 2)), ...right);
       } else {
         for (const root of [tools, view, editor]) {
           const placed = island(root, { x: left, y });
           items.push(...placed);
-          y = bottom(placed) + 32;
+          y = bottomOf(placed) + 32;
         }
       }
     }
-    const contentHeight = bottom(items) + 41;
+    const contentHeight = bottomOf(items) + 41;
     const boxHeight = Math.min(contentHeight, height - 80);
     this.helpOverflow = Math.max(0, contentHeight - boxHeight);
     this.helpScroll = Math.min(this.helpScroll, this.helpOverflow);
@@ -1131,29 +1102,11 @@ export class Overlay {
       width: boxWidth,
       height: boxHeight,
     };
-    const clip = {
-      ...box,
-      x: box.x + 1,
-      y: box.y + 1,
-      width: box.width - 2,
-      height: box.height - 2,
-    };
-    for (const item of items) {
-      const dy = box.y - this.helpScroll;
-      item.box = { ...item.box, x: item.box.x + box.x, y: item.box.y + dy };
-      if (item.label) item.label = { ...item.label, x: item.label.x + box.x, y: item.label.y + dy };
-      item.clip = clip;
-    }
+    const clip = { x: box.x + 1, y: box.y + 1, width: boxWidth - 2, height: boxHeight - 2 };
     return [
       { box: { x: 0, y: 0, width, height }, element: background, fill: "rgba(18, 18, 18, 0.2)" },
-      {
-        box,
-        element: content,
-        fill: t.island,
-        border: t.dialogBorder,
-        radius: 12,
-      },
-      ...items,
+      { box, element: content, fill: t.island, border: t.dialogBorder, radius: 12 },
+      ...items.map((item) => ({ ...moved(item, box.x, box.y - this.helpScroll), clip })),
     ];
   }
 
@@ -1245,6 +1198,19 @@ export class Overlay {
     }
     return items;
   }
+}
+
+function moved(item: Item, dx: number, dy: number): Item {
+  return {
+    ...item,
+    box: { ...item.box, x: item.box.x + dx, y: item.box.y + dy },
+    clip: item.clip && { ...item.clip, x: item.clip.x + dx, y: item.clip.y + dy },
+    label: item.label && { ...item.label, x: item.label.x + dx, y: item.label.y + dy },
+  };
+}
+
+function bottomOf(items: Item[]): number {
+  return Math.max(0, ...items.map((item) => item.box.y + item.box.height));
 }
 
 function inside(box: Box, x: number, y: number): boolean {
