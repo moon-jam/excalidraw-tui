@@ -8,6 +8,10 @@ excalidraw-tui is not affiliated with or endorsed by Excalidraw.
 
 ![How the terminal, the CLI, and the editor fit together](docs/diagrams/architecture.png)
 
+## Why
+
+You could open excalidraw.com, run it on localhost, or squint at it through a terminal browser like [Carbonyl](https://github.com/fathyb/carbonyl). But the real Excalidraw in your terminal, with no browser at all, is cool, and it is fast. While you drag, it sends kitty up to about 115 frames a second, and it opens in about a second.
+
 ## Requirements
 
 - kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol
@@ -26,14 +30,11 @@ excalidraw-tui also runs on [Bun](https://bun.sh): `bun dist/cli.js drawing.exca
 
 ## Usage
 
-The file is created on the first save if it does not exist. Ctrl+S (or Cmd+S) saves, Ctrl+Q quits; with unsaved changes, press Ctrl+Q twice. Every other key and mouse action goes to Excalidraw, so its own shortcuts work: `r` rectangle, `t` text, `a` arrow, `l` line, double-click a shape to type in it.
+Ctrl+S (or Cmd+S) saves, and creates the file on the first save. Ctrl+Q quits. With unsaved changes, press Ctrl+Q twice. Everything else works as on excalidraw.com, including copy and paste between the two. Press `?` to see every shortcut.
 
-- Excalidraw's controls are drawn in the terminal as on excalidraw.com: the toolbar with each tool's letter shortcut (`V` select, `R` rectangle, `D` diamond, `O` ellipse, `A` arrow, `L` line, `P` draw, `T` text, `E` eraser, `H` hand, and the tool lock), the properties panel for the selected shapes or the active tool with its color, arrowhead, and font pickers, the zoom and undo buttons, the context menu on a right-click, and the help on `?`, which lists every shortcut.
-- Text: type in any language. Chinese, Japanese, and Korean text from an input method goes in as in a browser, and Excalidraw's hand-drawn font writes it with its Xiaolai font, as on excalidraw.com. Pastes go into the text being edited, or become a new text element.
-- Copy in the context menu also puts the shapes on the system clipboard, so they paste into excalidraw.com, and shapes copied on excalidraw.com paste here.
-  | Option      | Meaning                                                                        |
-  | ----------- | ------------------------------------------------------------------------------ |
-  | `--scale N` | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere |
+| Option      | Meaning                                                                        |
+| ----------- | ------------------------------------------------------------------------------ |
+| `--scale N` | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere |
 
 Export a drawing to PNG without opening the editor. Export runs Excalidraw's own export and writes the same bytes each time:
 
@@ -43,11 +44,24 @@ excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 
 ## Limitations and known issues
 
-- Left out: the main menu, the library, inserting images, and the "More tools" menu, which need dialogs or files. Without the main menu, the theme follows the terminal's background color, and a drawing's background color cannot be changed.
-- Pinch-to-zoom on a trackpad does nothing: macOS does not pass pinch gestures to programs in a terminal, so kitty has nothing to send. Zoom with Ctrl and the wheel, or with the zoom buttons.
+Not there yet, and may come later:
+
+- Inserting or pasting images. A drawing's images do show.
+- The library, the command palette, and search.
+- The main menu. Until then, the theme follows the terminal's background color, and a drawing's background color cannot be changed.
+- The "More tools" menu.
+- Turning a pasted Mermaid definition into shapes; for now it goes in as text. Excalidraw lays the diagram out in a browser, which jsdom cannot do, so this needs a conversion step of its own. Until then, convert it with Mermaid to Excalidraw in excalidraw.com's More tools menu and paste the shapes here.
+
+Probably not coming:
+
+- Pinch-to-zoom on a trackpad: macOS does not pass pinch gestures to programs in a terminal. Zoom with Ctrl and the wheel, or with the zoom buttons.
+- Embedded web pages, live collaboration, and text to diagram: they need a browser or the network, and excalidraw-tui uses neither.
+
+Known issue:
+
 - With an input method such as Zhuyin on, the input method also takes the keys you press for tools and shortcuts, so kitty sends excalidraw-tui only their release; excalidraw-tui acts on the release, so the tool or shortcut still works. The key may stay in the input method's composition, which kitty shows at the cursor, until you clear it with Escape or Backspace: the input method runs in the system, where excalidraw-tui cannot reach it.
 
-## Opening drawings from others
+## Security
 
 A .excalidraw file is data, and excalidraw-tui treats one from someone else that way:
 
