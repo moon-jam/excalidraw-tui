@@ -57,6 +57,7 @@ const THEMES = {
     input: "#ffffff", // --input-bg-color
     primary: "#6965db", // --color-primary
     listSelected: "#e3e2fe", // --color-primary-light
+    dialogBorder: "#ebebeb", // --dialog-border-color: --color-gray-20
     filter: undefined,
   },
   dark: {
@@ -83,6 +84,7 @@ const THEMES = {
     input: "#121212",
     primary: "#a8a5ff",
     listSelected: "#4f4d6f",
+    dialogBorder: "#3d3d3d", // --color-gray-80
     filter: "invert(93%) hue-rotate(180deg)",
   },
 };
@@ -122,6 +124,8 @@ export class Overlay {
   private panelOverflow = 0;
   private listScroll = 0;
   private listOverflow = 0;
+  private helpScroll = 0;
+  private helpOverflow = 0;
   private icons = new Map<string, CanvasImage>();
   private window: DOMWindow;
   private size: { width: number; height: number };
@@ -173,6 +177,7 @@ export class Overlay {
       ...this.popover(document, placed, height),
       ...this.contextMenu(document, width, height),
       ...this.eyeDropper(document),
+      ...this.helpDialog(document, width, height),
     ];
     return this.items;
   }
@@ -201,6 +206,11 @@ export class Overlay {
   }
 
   scroll(x: number, y: number, dy: number): boolean {
+    if (this.window.document.querySelector(".HelpDialog")) {
+      this.helpScroll = Math.max(0, Math.min(this.helpOverflow, this.helpScroll + dy));
+      this.stale = true;
+      return true;
+    }
     const list = this.layout().find((item) =>
       item.element?.classList.contains("ScrollableList__wrapper"),
     );
@@ -971,6 +981,182 @@ export class Overlay {
 
   // The context menu Excalidraw opens on a right-click: its items in a list next to the click,
   // moved to fit in the view as Excalidraw's Popover does.
+  // Excalidraw's help dialog, opened with ?: its keyboard shortcuts in three islands, two
+  // columns wide from 1024 pixels as its CSS has it. Its links are left out, since nothing
+  // here opens a browser. Escape or a click on the dim background closes it, in Excalidraw.
+  private helpDialog(document: Document, width: number, height: number): Item[] {
+    const dialog = document.querySelector(".HelpDialog");
+    const background = dialog?.querySelector(".Modal__background");
+    const content = dialog?.querySelector(".Modal__content");
+    if (!dialog || !background || !content) {
+      this.helpScroll = 0;
+      return [];
+    }
+    const t = this.theme;
+    const boxWidth = Math.min(960, width - 80);
+    const inner = boxWidth - 82;
+    const left = 41;
+    const items: Item[] = [];
+    let y = 41;
+    const title = dialog.querySelector(".Dialog__title")?.textContent ?? "";
+    items.push({
+      box: { x: left, y, width: inner, height: 24 },
+      label: { value: title, font: `bold 20px ${FONT}`, color: t.text, x: left, y: y + 19 },
+    });
+    y += 36;
+    items.push({ box: { x: left, y, width: inner, height: 1 }, fill: t.dialogBorder });
+    y += 25;
+    const heading = dialog.querySelector("h3")?.textContent ?? "";
+    items.push({
+      box: { x: left, y, width: inner, height: 22 },
+      label: { value: heading, font: `bold 18px ${FONT}`, color: t.text, x: left, y: y + 17 },
+    });
+    y += 22 + 24;
+    const twoColumns = width >= 1024;
+    const columnWidth = twoColumns ? (inner - 24) / 2 : inner;
+    const island = (root: Element, at: { x: number; y: number }): Item[] => {
+      const placed: Item[] = [];
+      const name = root.querySelector("h4")?.textContent ?? "";
+      placed.push({
+        box: { x: at.x, y: at.y, width: columnWidth, height: 20 },
+        label: { value: name, font: `bold 16px ${FONT}`, color: t.text, x: at.x, y: at.y + 16 },
+      });
+      const top = at.y + 30;
+      let rowY = top;
+      const rows = [...root.querySelectorAll(".HelpDialog__shortcut")];
+      for (const [index, row] of rows.entries()) {
+        const keys = row.querySelector(".HelpDialog__key-container");
+        const parts = [...(keys?.childNodes ?? [])].map((node) => ({
+          key: node.nodeName === "KBD",
+          value: node.textContent ?? "",
+        }));
+        const partWidth = (part: { key: boolean; value: string }) =>
+          part.key
+            ? this.text(part.value, `10px ${FONT}`) + 16
+            : this.text(part.value, `14px ${FONT}`);
+        const keysWidth =
+          parts.reduce((sum, part) => sum + partWidth(part), 0) + 4 * Math.max(0, parts.length - 1);
+        const labelWidth = columnWidth - 24 - 8 - keysWidth;
+        const lines = wrap(row.firstElementChild?.textContent ?? "", labelWidth, (line) =>
+          this.text(line, `14px ${FONT}`),
+        );
+        const rowHeight = Math.max(lines.length * 18, 26) + 12;
+        lines.forEach((line, n) => {
+          const lineY = rowY + (rowHeight - lines.length * 18) / 2 + n * 18 + 13;
+          placed.push({
+            box: { x: at.x + 13, y: lineY - 13, width: labelWidth, height: 18 },
+            element: row,
+            label: { value: line, font: `14px ${FONT}`, color: t.text, x: at.x + 13, y: lineY },
+          });
+        });
+        let keyX = at.x + columnWidth - 13 - keysWidth;
+        for (const part of parts) {
+          const partW = partWidth(part);
+          const keyY = rowY + (rowHeight - 26) / 2;
+          placed.push(
+            part.key
+              ? {
+                  box: { x: keyX, y: keyY, width: partW, height: 26 },
+                  fill: t.listSelected,
+                  radius: 6,
+                  label: {
+                    value: part.value,
+                    font: `10px ${FONT}`,
+                    color: t.text,
+                    x: keyX + 8,
+                    y: keyY + 17,
+                  },
+                }
+              : {
+                  box: { x: keyX, y: keyY, width: partW, height: 26 },
+                  label: {
+                    value: part.value,
+                    font: `14px ${FONT}`,
+                    color: t.text,
+                    x: keyX,
+                    y: keyY + 18,
+                  },
+                },
+          );
+          keyX += partW + 4;
+        }
+        rowY += rowHeight;
+        if (index < rows.length - 1) {
+          placed.push({
+            box: { x: at.x + 1, y: rowY, width: columnWidth - 2, height: 1 },
+            fill: t.dialogBorder,
+          });
+          rowY += 1;
+        }
+      }
+      placed.unshift({
+        box: { x: at.x, y: top, width: columnWidth, height: rowY - top + 1 },
+        border: t.dialogBorder,
+        radius: 8,
+      });
+      return placed;
+    };
+    const bottom = (placed: Item[]) =>
+      Math.max(...placed.map((item) => item.box.y + item.box.height));
+    const tools = dialog.querySelector(".HelpDialog__island--tools");
+    const view = dialog.querySelector(".HelpDialog__island--view");
+    const editor = dialog.querySelector(".HelpDialog__island--editor");
+    if (tools && view && editor) {
+      if (twoColumns) {
+        // The editor island spans both rows; CSS grid spreads its extra height over the two.
+        const first = island(tools, { x: left, y });
+        const second = island(view, { x: left, y: bottom(first) + 32 });
+        const right = island(editor, { x: left + columnWidth + 24, y });
+        const extra = Math.max(0, bottom(right) - bottom(second));
+        for (const item of second) {
+          item.box = { ...item.box, y: item.box.y + extra / 2 };
+          if (item.label) item.label = { ...item.label, y: item.label.y + extra / 2 };
+        }
+        items.push(...first, ...second, ...right);
+      } else {
+        for (const root of [tools, view, editor]) {
+          const placed = island(root, { x: left, y });
+          items.push(...placed);
+          y = bottom(placed) + 32;
+        }
+      }
+    }
+    const contentHeight = bottom(items) + 41;
+    const boxHeight = Math.min(contentHeight, height - 80);
+    this.helpOverflow = Math.max(0, contentHeight - boxHeight);
+    this.helpScroll = Math.min(this.helpScroll, this.helpOverflow);
+    const box = {
+      x: (width - boxWidth) / 2,
+      y: (height - boxHeight) / 2,
+      width: boxWidth,
+      height: boxHeight,
+    };
+    const clip = {
+      ...box,
+      x: box.x + 1,
+      y: box.y + 1,
+      width: box.width - 2,
+      height: box.height - 2,
+    };
+    for (const item of items) {
+      const dy = box.y - this.helpScroll;
+      item.box = { ...item.box, x: item.box.x + box.x, y: item.box.y + dy };
+      if (item.label) item.label = { ...item.label, x: item.label.x + box.x, y: item.label.y + dy };
+      item.clip = clip;
+    }
+    return [
+      { box: { x: 0, y: 0, width, height }, element: background, fill: "rgba(18, 18, 18, 0.2)" },
+      {
+        box,
+        element: content,
+        fill: t.island,
+        border: t.dialogBorder,
+        radius: 12,
+      },
+      ...items,
+    ];
+  }
+
   private contextMenu(document: Document, width: number, height: number): Item[] {
     const menu = document.querySelector(".context-menu");
     if (!menu) return [];

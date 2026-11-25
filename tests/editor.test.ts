@@ -696,6 +696,23 @@ describe("Excalidraw's controls", () => {
     });
   });
 
+  it("shows Excalidraw's help on ?, scrolls it, and closes it on a click beside it", async () => {
+    const document = internals().window.document;
+    await drive("\x1b[63;2u\x1b[63;2:3u");
+    expect(document.querySelector(".HelpDialog")).not.toBeNull();
+    const row = [...document.querySelectorAll(".HelpDialog__shortcut")].at(-1);
+    if (!row) throw new Error("the help dialog has no shortcuts");
+    // The view is 1000 pixels tall, so the last shortcut starts below it and the wheel brings it up.
+    const top = () => internals().overlay.boxOf(row)?.y ?? Number.NaN;
+    const before = top();
+    expect(before).toBeGreaterThan(1000);
+    await drive("\x1b[<65;601;501M".repeat(40));
+    expect(top()).toBeLessThan(before);
+    // The dialog's dim background covers the editor; Excalidraw closes the dialog on its click.
+    await drive(at(10, 10));
+    expect(document.querySelector(".HelpDialog")).toBeNull();
+  });
+
   it("opens the context menu on a right-click and runs its items", async () => {
     await selectBox();
     const count = (await saved()).length;
