@@ -74,6 +74,7 @@ export class Editor {
   private caretAt?: { x: number; y: number };
   // A press on the text being edited, until its release, with the index a drag selects from.
   private textPress?: { anchor?: number };
+  private pointerAt?: { x: number; y: number };
 
   private constructor(page: Page) {
     this.window = page.window;
@@ -290,6 +291,7 @@ export class Editor {
     const canvas = this.canvas();
     const { PointerEvent, MouseEvent } = this.window;
     const at = this.css(event);
+    this.pointerAt = at;
     // While the eye dropper picks a color, Excalidraw's backdrop over everything takes the mouse.
     const backdrop = this.window.document.querySelector(".excalidraw-eye-dropper-backdrop");
     const over = backdrop ?? this.overlay.elementAt(at.x, at.y) ?? canvas;
@@ -462,6 +464,26 @@ export class Editor {
   // caret and the selection over it, placed the way Excalidraw places each line of a text
   // element: lines lineHeight apart, aligned within the element's width, then rotated, scrolled,
   // and zoomed with the element.
+  // The CSS cursor a browser would show under the pointer. Excalidraw sets the canvas's, and
+  // custom image cursors, such as the eraser's, fall back to the keyword after them.
+  pointerShape(): string {
+    const at = this.pointerAt;
+    if (!at) return "default";
+    if (this.textIndexAt(at, false) !== undefined) return "text";
+    const element = this.overlay.elementAt(at.x, at.y);
+    if (element) {
+      if (element.matches("textarea, input:not([type]), input[type=text], input[type=search]"))
+        return "text";
+      return element.closest(
+        "button, label, a, [role=button], [role=menuitem], input[type=radio], input[type=checkbox]",
+      )
+        ? "pointer"
+        : "default";
+    }
+    const css = this.canvas().style.cursor.split(",").at(-1)?.trim() ?? "";
+    return css === "" || css === "auto" ? "default" : css;
+  }
+
   // In a browser these go to the textarea over the text being edited, not to Excalidraw: a press
   // places the caret, a drag selects, and a double-click selects a word.
   private pressText(at: { x: number; y: number }): boolean {

@@ -11,6 +11,7 @@ import {
   LEAVE,
   moveTo,
   placeFile,
+  pointerShape,
   QUERY,
   statusLine,
 } from "./kitty.ts";
@@ -32,6 +33,7 @@ export class Terminal {
   private frames = "";
   private ime?: { row: number; column: number };
   private active = false;
+  private pointer?: string;
 
   private input: NodeJS.ReadStream;
   private output: NodeJS.WriteStream;
@@ -64,6 +66,8 @@ export class Terminal {
   leave(): void {
     if (!this.active) return;
     this.active = false;
+    if (this.pointer !== undefined) this.output.write(pointerShape("<"));
+    this.pointer = undefined;
     this.output.write(LEAVE);
     rmSync(this.frames, { recursive: true, force: true });
     this.input.off("data", this.handleData);
@@ -130,6 +134,13 @@ export class Terminal {
   }
 
   // Put text on the system clipboard with OSC 52, which kitty allows by default.
+  // The mouse pointer's shape, such as crosshair or text, written only when it changes.
+  pointerAs(name: string): void {
+    if (!this.active || name === this.pointer) return;
+    this.output.write(pointerShape(this.pointer === undefined ? ">" : "=", name));
+    this.pointer = name;
+  }
+
   copy(text: string): void {
     if (!this.active) return;
     this.output.write(copyToClipboard(text) + this.park());

@@ -79,6 +79,12 @@ export const LEAVE = [
   `${ESC}[?1049l`,
 ].join("");
 
+// OSC 22, kitty's mouse pointer shapes, named as in CSS: > pushes a shape, = replaces the top
+// one, and < pops back to what the terminal showed before.
+export function pointerShape(operation: ">" | "=" | "<", name = ""): string {
+  return `${ESC}]22;${operation}${name}${ESC}\\`;
+}
+
 // OSC 52: set the system clipboard to text.
 export function copyToClipboard(text: string): string {
   return `${ESC}]52;c;${Buffer.from(text).toString("base64")}${ESC}\\`;

@@ -123,6 +123,7 @@ async function session(
         return show();
       }
       await editor.input(event);
+      terminal.pointerAs(editor.pointerShape());
       // kitty draws an input method's preedit at the cursor, so keep it under the text caret.
       const caret = editor.caret();
       const cell = capabilities.cell;

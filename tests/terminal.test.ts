@@ -61,3 +61,18 @@ describe("the files kitty reads frames from", () => {
     expect(existsSync(directory)).toBe(false);
   });
 });
+
+describe("the mouse pointer", () => {
+  it("takes a shape once per change and gives the terminal's back on leaving", () => {
+    const { terminal, written } = fake();
+    terminal.pointerAs("crosshair");
+    terminal.pointerAs("crosshair");
+    terminal.pointerAs("pointer");
+    terminal.leave();
+    expect(written.filter((text) => text.startsWith("\x1b]22;"))).toEqual([
+      "\x1b]22;>crosshair\x1b\\",
+      "\x1b]22;=pointer\x1b\\",
+      "\x1b]22;<\x1b\\",
+    ]);
+  });
+});

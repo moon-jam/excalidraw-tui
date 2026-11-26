@@ -554,6 +554,19 @@ describe("Excalidraw's controls", () => {
   // The box from the fixture, centered in the 1200x1000 view: 520..680 x 460..540.
   const selectBox = () => drive(`${esc}${at(600, 500)}`);
 
+  it("names the pointer shape a browser would show", async () => {
+    await drive(`${esc}${hover(900, 700)}`);
+    expect(view.pointerShape()).toBe("default");
+    await drive(key(114));
+    expect(view.pointerShape()).toBe("crosshair");
+    const rectangle = where('[data-testid="toolbar-rectangle"]');
+    await drive(hover(rectangle.x, rectangle.y));
+    expect(view.pointerShape()).toBe("pointer");
+    await drive(`${key(104)}${hover(900, 700)}`);
+    expect(view.pointerShape()).toBe("grab");
+    await drive(`${key(118)}${esc}`);
+  });
+
   it("draws the toolbar, and picks a tool from a click on it", async () => {
     // The toolbar is a white island centered at the top.
     expect(pixel(frame(), 600, 18)).toEqual([255, 255, 255, 255]);
