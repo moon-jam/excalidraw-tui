@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { viewportFor } from "../src/app.ts";
-import { edit, place, statusLine } from "../src/kitty.ts";
+import { edit, passthrough, place, statusLine } from "../src/kitty.ts";
 
 describe("graphics protocol", () => {
   const file = { medium: "t", name: "/tmp/tty-graphics-protocol-x.rgba" } as const;
@@ -32,6 +32,14 @@ describe("graphics protocol", () => {
   it("overwrites a rectangle of an image's first frame without blending", () => {
     const rect = { x: 10, y: 5, width: 8, height: 6 };
     expect(edit(1, file, rect)).toContain("\x1b_Ga=f,r=1,f=32,X=1,t=t,i=1,x=10,y=5,s=8,v=6,q=2;");
+  });
+});
+
+describe("tmux passthrough", () => {
+  it("wraps a sequence for the terminal outside tmux, doubling every ESC in it", () => {
+    expect(passthrough("\x1b_Ga=d,d=I,i=1,q=2;\x1b\\")).toBe(
+      "\x1bPtmux;\x1b\x1b_Ga=d,d=I,i=1,q=2;\x1b\x1b\\\x1b\\",
+    );
   });
 });
 

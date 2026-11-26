@@ -12,7 +12,7 @@ You could open excalidraw.com, run it on localhost, or squint at it through a te
 
 ## Requirements
 
-- kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol
+- kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol, also inside tmux 3.3 or later
 - Node.js 24 or later, or Bun 1.4.4 or later
 
 ## Install
@@ -60,6 +60,12 @@ Probably not coming:
 
 - Pinch-to-zoom on a trackpad: macOS does not pass pinch gestures to programs in a terminal. Zoom with Ctrl and the wheel, or with the zoom buttons.
 - Embedded web pages, live collaboration, and text to diagram: they need a browser or the network, and excalidraw-tui uses neither.
+
+Inside tmux, which works from tmux 3.3 when tmux runs in kitty on the same machine:
+
+- excalidraw-tui turns on tmux's `allow-passthrough` option for its own pane while it runs, so kitty's images get through, and sets it back on exit. It changes no other tmux setting.
+- tmux reports the mouse in cells, not pixels, so a click lands on the center of the cell under the pointer.
+- tmux passes keys on without their releases. Holding Space to pan does not work, so pan with the hand tool or the wheel; Ctrl+Shift+Z comes through as Ctrl+Z; and with an input method on, the keys it takes for itself, such as tool keys, do nothing. On macOS, Cmd shortcuts work.
 
 Known issue:
 

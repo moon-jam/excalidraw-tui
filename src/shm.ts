@@ -2,13 +2,14 @@
 // a quarter of the time writeFileSync takes, without its stalls of tens of milliseconds on large
 // frames; docs/architecture.md has the numbers. Linux keeps these objects as files in /dev/shm.
 // macOS has no such directory, so shm_open() is called through koffi's prebuilt native module.
-import { rmSync, writeFileSync } from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 export type SharedMemory = {
   // Creates the object, failing if one by that name exists. Only this user can open it.
   write(name: string, data: Uint8Array): void;
-  unlink(name: string): void;
+  // Whether there was an object to remove.
+  unlink(name: string): boolean;
 };
 
 export function sharedMemory(): SharedMemory | undefined {
@@ -25,7 +26,14 @@ export function sharedMemory(): SharedMemory | undefined {
 // /dev/shm instead of following it.
 const devShm: SharedMemory = {
   write: (name, data) => writeFileSync(`/dev/shm${name}`, data, { flag: "wx", mode: 0o600 }),
-  unlink: (name) => rmSync(`/dev/shm${name}`, { force: true }),
+  unlink: (name) => {
+    try {
+      unlinkSync(`/dev/shm${name}`);
+      return true;
+    } catch {
+      return false;
+    }
+  },
 };
 
 type Koffi = {
@@ -74,8 +82,6 @@ function posix(): SharedMemory {
         close(fd);
       }
     },
-    unlink: (name) => {
-      shmUnlink(name);
-    },
+    unlink: (name) => shmUnlink(name) === 0,
   };
 }

@@ -1,12 +1,13 @@
 import { EventEmitter } from "node:events";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type { InputEvent } from "../src/input.ts";
 import type { SharedMemory } from "../src/shm.ts";
 import { Terminal } from "../src/terminal.ts";
 
 // A terminal on fake streams, 80x24 cells, that records what the CLI writes.
-function fake(shm?: SharedMemory) {
+function fake(options: { shm?: SharedMemory; tmux?: boolean } = {}) {
   const written: string[] = [];
   const input = Object.assign(new EventEmitter(), {
     setRawMode: () => input,
@@ -18,7 +19,7 @@ function fake(shm?: SharedMemory) {
   const terminal = new Terminal(
     input as unknown as typeof process.stdin,
     output as unknown as typeof process.stdout,
-    shm,
+    options,
   );
   terminal.enter();
   return { terminal, written, input };
@@ -87,7 +88,7 @@ describe("shared memory frames", () => {
 
   it("are used once the terminal reads the one-pixel probe", async () => {
     const { objects, shm } = memory();
-    const { terminal, written, input } = fake(shm);
+    const { terminal, written, input } = fake({ shm });
     const answer = terminal.query();
     const probe = Buffer.from(
       /i=32,[^;]*t=s[^;]*;([A-Za-z0-9+/=]*)/.exec(written.join(""))?.[1] ?? "",
@@ -111,7 +112,7 @@ describe("shared memory frames", () => {
     vi.useFakeTimers({ toFake: ["performance"] });
     try {
       const { objects, shm } = memory();
-      const { terminal, written, input } = fake(shm);
+      const { terminal, written, input } = fake({ shm });
       const answer = terminal.query();
       input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\${sizes}`);
       await answer;
@@ -132,7 +133,7 @@ describe("shared memory frames", () => {
 
   it("give way to files when the terminal cannot read the probe", async () => {
     const { objects, shm } = memory();
-    const { terminal, written, input } = fake(shm);
+    const { terminal, written, input } = fake({ shm });
     const answer = terminal.query();
     input.emit(
       "data",
@@ -142,6 +143,84 @@ describe("shared memory frames", () => {
     terminal.draw(frame);
     expect(written.join("")).toMatch(/a=T,[^;]*t=t,/);
     expect(objects.size).toBe(0);
+    terminal.leave();
+  });
+});
+
+describe("inside tmux", () => {
+  // What tmux answers itself for a pane of 80x24 cells of 8x20 pixels. It sends kitty's answers
+  // to the graphics probes nowhere, and does not know 1016, SGR mouse coordinates in pixels.
+  const tmuxAnswers =
+    "\x1b[4;480;640t\x1b[6;20;8t\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[?1016;0$y\x1b[?1;2c";
+  // With ESC shown as ^, so the patterns below can name it.
+  const unwrapped = (written: string[]) =>
+    [
+      ...written
+        .join("")
+        .replaceAll("\x1b", "^")
+        .matchAll(/\^Ptmux;((?:\^\^|[^^])*)\^\\/g),
+    ].map((m) => (m[1] ?? "").replaceAll("^^", "^"));
+
+  async function started() {
+    const { terminal, written, input } = fake({ tmux: true });
+    const answer = terminal.query();
+    // kitty, outside tmux, reads the probe file and deletes it.
+    const probe = unwrapped(written).find((sequence) => sequence.includes("t=t"));
+    const path = Buffer.from(/;([A-Za-z0-9+/=]*)\^\\$/.exec(probe ?? "")?.[1] ?? "", "base64");
+    rmSync(path.toString());
+    input.emit("data", tmuxAnswers);
+    return { terminal, written, input, capabilities: await answer };
+  }
+
+  it("finds kitty by the probe it removed and wraps kitty's sequences in passthrough", async () => {
+    const { terminal, written, capabilities } = await started();
+    expect(capabilities).toMatchObject({ graphics: true, cell: { width: 8, height: 20 } });
+    terminal.pointerAs("crosshair");
+    terminal.copy("hi");
+    expect(written.join("")).toContain("\x1bPtmux;\x1b\x1b]22;>crosshair\x1b\x1b\\\x1b\\");
+    expect(written.join("")).toContain("\x1bPtmux;\x1b\x1b]52;c;aGk=\x1b\x1b\\\x1b\\");
+    terminal.leave();
+    expect(unwrapped(written).at(-1)).toBe("^_Ga=d,d=I,i=1,q=2;^\\^_Ga=d,d=I,i=2,q=2;^\\");
+  });
+
+  it("shows the drawing through placeholders and places the controls over it", async () => {
+    const { terminal, written } = await started();
+    const frame = { width: 640, height: 460, data: Buffer.alloc(640 * 460 * 4) };
+    terminal.draw({ layer: "controls", ...frame });
+    expect(unwrapped(written).at(-1)).toMatch(/^\^_Ga=t,[^;]*i=2,/);
+    expect(written.join("")).not.toContain("a=p,i=2");
+    terminal.draw({ layer: "scene", ...frame });
+    const [image, over] = unwrapped(written).slice(-2);
+    expect(image).toMatch(/^\^_Ga=T,[^;]*i=1,p=1,U=1,c=80,r=23,/);
+    expect(over).toBe("^_Ga=p,i=2,p=2,P=1,Q=1,c=80,r=23,z=-1,q=2;^\\");
+    // 23 rows of 80 cells, each row starting with its row number as a diacritic.
+    const text = written.join("");
+    expect(text.split("\u{10EEEE}")).toHaveLength(80 * 23 + 1);
+    expect(text).toContain("\x1b[2;1H\u{10EEEE}\u{030D}\u{10EEEE}");
+    terminal.leave();
+  });
+
+  it("turns the cells and legacy keys tmux sends into pixels and key presses", async () => {
+    const { terminal, input } = await started();
+    const events: InputEvent[] = [];
+    terminal.onEvent((event) => events.push(event));
+    // The left button at cell 10, 5, then r, Ctrl+S, and Escape.
+    input.emit("data", "\x1b[<0;10;5Mr\x13\x1b");
+    expect(events[0]).toMatchObject({
+      kind: "mouse",
+      action: "down",
+      x: 9 * 8 + 4,
+      y: 4 * 20 + 10,
+    });
+    expect(events.slice(1).map((e) => e.kind === "key" && `${e.action} ${e.key}`)).toEqual([
+      "down r",
+      "up r",
+      "down s",
+      "up s",
+      "down Escape",
+      "up Escape",
+    ]);
+    expect(events[3]).toMatchObject({ mods: { ctrl: true } });
     terminal.leave();
   });
 });

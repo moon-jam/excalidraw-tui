@@ -62,13 +62,32 @@ With an input method such as macOS Zhuyin, kitty does not send the keys used to 
 
 kitty draws the text being composed at the terminal cursor, which it places even while hidden. While text is being edited, `Editor.caret()` gives the caret's place in the frame and `Terminal.imeAt()` keeps the cursor in the cell under it after every write, so the preedit shows where the text goes.
 
+## Inside tmux
+
+When `$TMUX` is set, `Terminal` runs excalidraw-tui inside [tmux](https://github.com/tmux/tmux) 3.3 or later, in kitty on the same machine. tmux drops sequences it does not know, so `Terminal` wraps kitty's graphics commands, OSC 22 pointer shapes, and OSC 52 copies in tmux's passthrough, `ESC P tmux; ... ESC \`, with every ESC inside doubled. tmux passes them on only with its `allow-passthrough` option on, so `run()` in `src/app.ts` turns it on for its own pane (`$TMUX_PANE`) and gives the pane back its own setting on exit. That is the only tmux option it changes.
+
+tmux answers most start-up queries itself: the pane's size in pixels, the cell size, the outer terminal's background color, and the device attributes, which come back before kitty has seen the graphics probes. It sends kitty's replies to the probes nowhere. kitty deletes the probe file and unlinks the shared memory object once it has read them, so `query()` waits up to a second for the file to go:
+
+```text
+Terminal                     tmux                         kitty
+  |-- probes, in passthrough ->|-- probes ------------------>|
+  |-- sizes, color, DA ------->|                             |
+  |<-- answers, from tmux -----|                             |-- reads both probes,
+  |                            |<-- replies, dropped --------|   removes them
+  |-- probe file gone: kitty reads this machine's files -----|
+```
+
+A placement made at the cursor would not follow the pane, so the drawing (image 1) gets a virtual placement (`U=1`) and shows through Unicode placeholders: U+10EEEE in each cell of the pane, colored with the image's id, the first cell of each row marked with a row number (`placeholders()` in `src/kitty.ts`). tmux keeps them as text, so the image moves with the pane, hides with its window, and comes back. The controls (image 2) are placed relative to the drawing's placement (`placeOver()`), above it. A new whole drawing replaces image 1 and with it the controls' placement, so `Terminal.draw()` places the controls again.
+
+tmux reports the mouse in cells: it does not know mode 1016 and answers DECRQM with 0, and `InputParser` then puts each cell at the pixel at its center. tmux sends keys in the legacy encoding: printable keys as their bytes, Ctrl and a letter as a control byte, Alt as ESC before the key, with no releases and no answer to the kitty keyboard query, so `InputParser` releases each key as soon as it is pressed. On macOS kitty sends Cmd to tmux as Alt, and Option types characters, so ESC before a key is Cmd there. Without releases, holding Space to pan and the input method handling in [Input methods](#input-methods) do not work, and Ctrl+Shift+Z arrives as Ctrl+Z.
+
 ## Saving and exporting
 
 Ctrl+S (or Cmd+S) calls `window.tui.serialize()`, which uses Excalidraw's own `serializeAsJSON`, and `writeScene()` in `src/scene.ts` writes a sibling file and renames it over the drawing, so a crash never leaves half a file. The terminal view draws a transparent background so the drawing sits on the terminal's own background; saving and exporting write the drawing's original `viewBackgroundColor` instead. `excalidraw-tui export` opens the drawing in `Editor` without a terminal and calls `window.tui.exportPng()`, which runs Excalidraw's `exportToBlob`; @napi-rs/canvas encodes the PNG.
 
 ## Start, resize, and exit
 
-At start the CLI asks the terminal whether it supports the kitty graphics protocol, how large the window and a cell are in pixels, and what its background color is. A dark background selects Excalidraw's dark theme. Cells taller than 28 pixels mean a retina screen, which renders at scale 2 unless `--scale` says otherwise. When the terminal resizes, `Terminal.clear()` clears the screen and the images, and the editor sends whole frames of both images at the new size.
+At start, `Terminal.query()` asks the terminal to read one pixel from a temporary file and one from shared memory, which tells whether it shows images from this machine and how to send them, how large the window and a cell are in pixels, what its background color is, and whether it reports the mouse in pixels and keys in kitty keyboard mode. A dark background selects Excalidraw's dark theme. Cells taller than 28 pixels mean a retina screen, which renders at scale 2 unless `--scale` says otherwise. When the terminal resizes, `Terminal.clear()` clears the screen and the images, and the editor sends whole frames of both images at the new size.
 
 On exit, `Terminal.leave()` deletes the images, pops the kitty keyboard flags, turns mouse reporting and bracketed paste off, leaves the alternate screen, and restores the cursor. `Editor.close()` stops the page's timers and closes the jsdom window.
 
@@ -103,3 +122,6 @@ Until commit 919f460, excalidraw-tui could also run Excalidraw in a headless Chr
 | SGR pixel mouse mode | The terminal mode where mouse events arrive as `CSI < button ; x ; y M` with x and y in pixels                        |
 | bridge               | `window.tui` in the page: `serialize()`, `version()`, `exportPng()`, `editingText()`                                  |
 | overlay              | `Overlay` in `src/ui.ts`: Excalidraw's HTML controls, placed and drawn into the controls image                        |
+| passthrough          | tmux's wrapping, `ESC P tmux; ... ESC \`, that passes a sequence on to the terminal outside tmux                      |
+| Unicode placeholder  | U+10EEEE in a cell, colored with an image's id, where kitty shows that image; tmux keeps it as text                   |
+| legacy encoding      | Keys as the bytes they type, as tmux sends them: Ctrl and a letter as a control byte, Alt as ESC first, no releases   |

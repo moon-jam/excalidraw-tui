@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { Editor, type Viewport } from "./editor.ts";
@@ -24,6 +25,28 @@ export function viewportFor(capabilities: Capabilities, rows: number, scale?: nu
   };
 }
 
+// tmux drops kitty's sequences unless its allow-passthrough option is on. Turn it on for this
+// pane alone, and give the pane back its own setting on exit.
+function allowPassthrough(): () => void {
+  const pane = process.env.TMUX_PANE;
+  if (!process.env.TMUX || !pane) return () => {};
+  const tmux = (...args: string[]) =>
+    execFileSync("tmux", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    const own = tmux("show", "-p", "-v", "-t", pane, "allow-passthrough");
+    tmux("set", "-p", "-t", pane, "allow-passthrough", "on");
+    return () => {
+      try {
+        if (own) tmux("set", "-p", "-t", pane, "allow-passthrough", own);
+        else tmux("set", "-p", "-u", "-t", pane, "allow-passthrough");
+      } catch {}
+    };
+  } catch {
+    // tmux before 3.3 has no such option and passes the sequences through.
+    return () => {};
+  }
+}
+
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export class Interrupted extends Error {
@@ -47,12 +70,15 @@ export async function run(file: string, options: AppOptions): Promise<void> {
   const restore = () => terminal.leave();
   process.on("exit", restore);
   let opening: Promise<Editor> | undefined;
+  const restorePassthrough = allowPassthrough();
   try {
     terminal.enter();
     const capabilities = await Promise.race([terminal.query(), aborted]);
     if (!capabilities.graphics) {
       throw new Error(
-        "This terminal does not support the kitty graphics protocol. Run excalidraw-tui in kitty.",
+        process.env.TMUX
+          ? "kitty did not read an image through tmux. Run tmux 3.3 or later in kitty on this machine."
+          : "This terminal does not show images from this machine. Run excalidraw-tui in kitty.",
       );
     }
     opening = Editor.open({
@@ -67,6 +93,7 @@ export async function run(file: string, options: AppOptions): Promise<void> {
     await Promise.race([session(file, terminal, editor, capabilities, options.scale), aborted]);
   } finally {
     terminal.leave();
+    restorePassthrough();
     process.off("exit", restore);
     for (const signal of SIGNALS) process.off(signal, onSignal);
     await opening?.then((editor) => editor.close()).catch(() => {});

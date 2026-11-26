@@ -1,23 +1,28 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Frame } from "./editor.ts";
 import { type InputEvent, InputParser, type Report } from "./input.ts";
 import {
   copyToClipboard,
-  deleteAllImages,
+  deleteImages,
   ENTER,
   edit,
   GRAPHICS_PROBE,
   LEAVE,
   moveTo,
   type Pixels,
+  passthrough,
   place,
+  placeholders,
+  placeOver,
+  placeVirtual,
   pointerShape,
   query,
   SHARED_MEMORY_PROBE,
   statusLine,
+  transmit,
 } from "./kitty.ts";
 import { type SharedMemory, sharedMemory } from "./shm.ts";
 
@@ -46,14 +51,31 @@ export class Terminal {
   private shmPrefix = `/excalidraw-${randomBytes(4).toString("hex")}`;
   private shmReadable = false;
   private unread: { name: string; at: number }[] = [];
+  // Inside tmux, where kitty's sequences go through passthrough and images show through
+  // Unicode placeholders, so the drawing must be placed before the controls go over it.
+  private tmux: boolean;
+  private sceneShown = false;
+  private controlsSent = false;
 
   private input: NodeJS.ReadStream;
   private output: NodeJS.WriteStream;
 
-  constructor(input = process.stdin, output = process.stdout, shm = sharedMemory()) {
+  constructor(
+    input = process.stdin,
+    output = process.stdout,
+    options: { shm?: SharedMemory; tmux?: boolean } = {
+      shm: sharedMemory(),
+      tmux: Boolean(process.env.TMUX),
+    },
+  ) {
     this.input = input;
     this.output = output;
-    this.shm = shm;
+    this.shm = options.shm;
+    this.tmux = options.tmux ?? false;
+  }
+
+  private kitty(sequence: string): string {
+    return this.tmux ? passthrough(sequence) : sequence;
   }
 
   get rows(): number {
@@ -79,9 +101,9 @@ export class Terminal {
   leave(): void {
     if (!this.active) return;
     this.active = false;
-    if (this.pointer !== undefined) this.output.write(pointerShape("<"));
+    if (this.pointer !== undefined) this.output.write(this.kitty(pointerShape("<")));
     this.pointer = undefined;
-    this.output.write(LEAVE);
+    this.output.write(this.kitty(deleteImages()) + LEAVE);
     rmSync(this.frames, { recursive: true, force: true });
     for (const { name } of this.unread.splice(0)) this.shm?.unlink(name);
     this.input.off("data", this.handleData);
@@ -104,24 +126,39 @@ export class Terminal {
         }
       };
     });
-    const probe = this.probeSharedMemory();
-    this.output.write(query(probe));
+    // kitty removes a probe once it has read it, which tells whether it reads this machine's
+    // files even through tmux, where its replies do not come back.
+    const file = join(this.frames, "probe.rgba");
+    writeFileSync(file, Buffer.alloc(4));
+    const memory = this.probeSharedMemory();
+    this.output.write(query(file, memory, (sequence) => this.kitty(sequence)));
     await done;
+    // tmux answers the device attributes query itself, before kitty has read the probes.
+    const deadline = performance.now() + 1000;
+    while (this.tmux && existsSync(file) && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     this.onReport = undefined;
-    if (probe) this.shm?.unlink(probe);
-    const capabilities: Capabilities = { graphics: false, sharedMemory: false };
+    const replied = (id: number) =>
+      this.reports.some((report) => report.type === "graphics" && report.id === id && report.ok);
+    const capabilities: Capabilities = {
+      graphics: replied(GRAPHICS_PROBE) || !existsSync(file),
+      sharedMemory:
+        memory !== undefined && (replied(SHARED_MEMORY_PROBE) || !this.shm?.unlink(memory)),
+    };
+    rmSync(file, { force: true });
+    if (memory) this.shm?.unlink(memory);
+    let pixelMouse = true;
+    this.parser.legacy = true;
     for (const report of this.reports) {
-      if (report.type === "graphics" && report.id === GRAPHICS_PROBE) {
-        capabilities.graphics = report.ok;
-      }
-      if (report.type === "graphics" && report.id === SHARED_MEMORY_PROBE) {
-        capabilities.sharedMemory = report.ok;
-      }
+      if (report.type === "keyboard") this.parser.legacy = false;
+      if (report.type === "mode" && report.mode === 1016) pixelMouse = report.value !== 0;
       if (report.type === "textArea") capabilities.textArea = report;
       if (report.type === "cell") capabilities.cell = report;
       if (report.type === "background") capabilities.backgroundLuminance = report.luminance;
     }
     this.shmReadable = capabilities.sharedMemory === true;
+    this.parser.cell = pixelMouse ? undefined : capabilities.cell;
     return capabilities;
   }
 
@@ -142,14 +179,27 @@ export class Terminal {
     if (!this.active) return;
     const id = frame.layer === "scene" ? 1 : 2;
     const pixels = this.store(frame.data);
+    const rows = this.rows - 1;
     if (frame.rect) {
-      this.output.write(edit(id, pixels, frame.rect) + this.park());
-    } else {
+      this.output.write(this.kitty(edit(id, pixels, frame.rect)) + this.park());
+    } else if (!this.tmux) {
       // Under the text (a negative z), so the text kitty draws over the cells, such as an
       // input method's preedit, shows above the images. The controls go above the drawing.
       const z = frame.layer === "scene" ? -2 : -1;
-      const image = place(id, pixels, this.columns, this.rows - 1, frame, z);
+      const image = place(id, pixels, this.columns, rows, frame, z);
       this.output.write(moveTo(1, 1) + image + this.park());
+    } else if (frame.layer === "scene") {
+      // A new image 1 takes the controls' placement over the old one with it.
+      let text = this.kitty(placeVirtual(1, pixels, this.columns, rows, frame));
+      text += placeholders(1, this.columns, rows);
+      if (this.controlsSent) text += this.kitty(placeOver(2, 1, this.columns, rows, -1));
+      this.sceneShown = true;
+      this.output.write(text + this.park());
+    } else {
+      let text = this.kitty(transmit(2, pixels, frame));
+      if (this.sceneShown) text += this.kitty(placeOver(2, 1, this.columns, rows, -1));
+      this.controlsSent = true;
+      this.output.write(text + this.park());
     }
   }
 
@@ -199,18 +249,20 @@ export class Terminal {
   // The mouse pointer's shape, such as crosshair or text, written only when it changes.
   pointerAs(name: string): void {
     if (!this.active || name === this.pointer) return;
-    this.output.write(pointerShape(this.pointer === undefined ? ">" : "=", name));
+    this.output.write(this.kitty(pointerShape(this.pointer === undefined ? ">" : "=", name)));
     this.pointer = name;
   }
 
   copy(text: string): void {
     if (!this.active) return;
-    this.output.write(copyToClipboard(text) + this.park());
+    this.output.write(this.kitty(copyToClipboard(text)) + this.park());
   }
 
   clear(): void {
     if (!this.active) return;
-    this.output.write(`${deleteAllImages()}\x1b[2J`);
+    this.sceneShown = false;
+    this.controlsSent = false;
+    this.output.write(`${this.kitty(deleteImages())}\x1b[2J`);
   }
 
   status(text: string): void {
