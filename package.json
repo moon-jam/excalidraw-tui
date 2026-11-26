@@ -1,8 +1,25 @@
 {
-  "name": "excalidraw-tui",
+  "name": "@moon-jam/excalidraw-tui",
   "version": "0.1.0",
   "description": "Edit Excalidraw diagrams inside the kitty terminal",
   "license": "MIT",
+  "author": "Panda Wu",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moon-jam/excalidraw-tui.git"
+  },
+  "homepage": "https://github.com/moon-jam/excalidraw-tui#readme",
+  "bugs": {
+    "url": "https://github.com/moon-jam/excalidraw-tui/issues"
+  },
+  "keywords": [
+    "excalidraw",
+    "kitty",
+    "terminal",
+    "tui",
+    "diagram",
+    "whiteboard"
+  ],
   "type": "module",
   "bin": {
     "excalidraw-tui": "dist/cli.js"
