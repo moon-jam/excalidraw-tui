@@ -1,6 +1,7 @@
 // Turns the bytes kitty sends into events. The terminal is put in kitty keyboard
 // mode (every key is a CSI ... u sequence with press/repeat/release) and SGR pixel
-// mouse mode (CSI < b ; x ; y M/m with coordinates in pixels).
+// mouse mode (CSI < b ; x ; y M/m with coordinates in pixels). tmux supports neither, and
+// sends keys in the legacy encoding and the mouse in cells; see InputParser's legacy and cell.
 
 export type Mods = { shift: boolean; alt: boolean; ctrl: boolean; meta: boolean };
 export type Button = "left" | "middle" | "right";
@@ -30,6 +31,10 @@ export type Report =
   | { type: "textArea"; width: number; height: number }
   | { type: "cell"; width: number; height: number }
   | { type: "background"; luminance: number }
+  // DECRQM: 0 is a mode the terminal does not know, 1 set, 2 reset.
+  | { type: "mode"; mode: number; value: number }
+  // The answer to the kitty keyboard query.
+  | { type: "keyboard" }
   | { type: "deviceAttributes" };
 
 const ESC = "\x1b";
@@ -148,7 +153,19 @@ function typesItself(key: string, text: string): boolean {
   return text === own || (own !== "" && /^[\x20-\x7e]$/.test(text));
 }
 
-function parseCsi(params: string, final: string, held: Held): InputEvent | undefined {
+type Cell = { width: number; height: number };
+
+function parseCsi(
+  params: string,
+  final: string,
+  held: Held,
+  cell: Cell | undefined,
+): InputEvent | undefined {
+  if (final === "u" && params.startsWith("?")) return report({ type: "keyboard" });
+  if (final === "$y") {
+    const [mode = 0, value = 0] = params.slice(1).split(";").map(Number);
+    return report({ type: "mode", mode, value });
+  }
   if (final === "u") {
     const [codes, modsField, textField] = params.split(";");
     const code = Number((codes ?? "").split(":")[0]);
@@ -168,7 +185,7 @@ function parseCsi(params: string, final: string, held: Held): InputEvent | undef
     }
     return keyEvent(key, modsField, text, held);
   }
-  if (final === "M" || final === "m") return parseMouse(params, final === "M");
+  if (final === "M" || final === "m") return parseMouse(params, final === "M", cell);
   if (final === "~") {
     const [num, modsField] = params.split(";");
     const key = TILDE_KEYS[Number(num)];
@@ -190,9 +207,12 @@ function report(value: Report): InputEvent {
   return { kind: "report", report: value };
 }
 
-function parseMouse(params: string, pressed: boolean): InputEvent | undefined {
+// With cell, the terminal reports cells, which become the pixel at the cell's center.
+function parseMouse(params: string, pressed: boolean, cell?: Cell): InputEvent | undefined {
   if (!params.startsWith("<")) return undefined;
-  const [b = 0, x = 1, y = 1] = params.slice(1).split(";").map(Number);
+  const [b = 0, column = 1, row = 1] = params.slice(1).split(";").map(Number);
+  const x = cell ? (column - 1) * cell.width + Math.floor(cell.width / 2) + 1 : column;
+  const y = cell ? (row - 1) * cell.height + Math.floor(cell.height / 2) + 1 : row;
   const mods: Mods = {
     shift: (b & 4) !== 0,
     alt: (b & 8) !== 0,
@@ -231,9 +251,57 @@ function parseLuminance(value: string): number | undefined {
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 
+// Alt, or Cmd on macOS, where Option types characters and kitty sends Cmd+z to tmux as Alt+z.
+const ESC_MODIFIER = process.platform === "darwin" ? "meta" : "alt";
+
+// The legacy encoding of one key at the start of rest, which carries no releases, so the key
+// is pressed and released at once: the bytes the key types, a control byte for Ctrl and a
+// letter, ESC before a key for Alt. An ESC with one byte after it, as in ESC [, is a key too,
+// since tmux writes each key whole and every longer sequence it sends has more bytes.
+function legacyKey(rest: string): { events: InputEvent[]; length: number } | undefined {
+  const escaped = rest.length > 1 && rest[0] === ESC;
+  const byte = escaped ? (rest[1] ?? "") : (rest[0] ?? "");
+  if (escaped && rest.length > 2 && "[]_PO".includes(byte)) {
+    const letter = byte === "O" ? LETTER_KEYS[rest[2] ?? ""] : undefined;
+    return letter ? pressed(letter, "", NO_MODS, 3) : undefined;
+  }
+  const code = byte.charCodeAt(0);
+  if (code >= 0x80) return undefined;
+  const mods = { ...NO_MODS, [ESC_MODIFIER]: escaped };
+  const length = escaped ? 2 : 1;
+  const named = {
+    "\r": "Enter",
+    "\n": "Enter",
+    "\t": "Tab",
+    "\x7f": "Backspace",
+    "\b": "Backspace",
+  };
+  const name = named[byte as keyof typeof named] ?? (byte === ESC ? "Escape" : undefined);
+  if (name) return pressed(name, "", mods, length);
+  if (byte === " ") return pressed("Space", " ", mods, length);
+  if (code < 0x20) {
+    const key = String.fromCharCode(code + 0x40).toLowerCase();
+    return pressed(code === 0 ? "Space" : key, "", { ...mods, ctrl: true }, length);
+  }
+  const key = byte.toLowerCase();
+  return pressed(key, escaped ? "" : byte, { ...mods, shift: key !== byte }, length);
+}
+
+function pressed(key: string, text: string, mods: Mods, length: number) {
+  const events: InputEvent[] = [
+    { kind: "key", action: "down", key, text, mods },
+    { kind: "key", action: "up", key, text: "", mods },
+  ];
+  return { events, length };
+}
+
 export class InputParser {
   private buffer = "";
   private held: Held = new Set();
+  // Keys in the legacy encoding, as tmux sends them.
+  legacy = false;
+  // Mouse positions in cells of this many pixels, as tmux sends them.
+  cell?: Cell;
 
   feed(chunk: string): InputEvent[] {
     this.buffer += chunk;
@@ -241,6 +309,12 @@ export class InputParser {
     let i = 0;
     while (i < this.buffer.length) {
       const rest = this.buffer.slice(i);
+      const key = this.legacy ? legacyKey(rest) : undefined;
+      if (key) {
+        events.push(...key.events);
+        i += key.length;
+        continue;
+      }
       if (rest.startsWith(PASTE_START)) {
         const end = rest.indexOf(PASTE_END);
         if (end === -1) break;
@@ -276,21 +350,35 @@ export class InputParser {
       }
       if (rest.startsWith(`${ESC}[`)) {
         const body = rest.slice(2);
-        const match = /^([0-9:;<?]*)([A-Za-z~])/.exec(body);
+        const match = /^([0-9:;<?]*)(\$?[A-Za-z~])/.exec(body);
         if (!match) {
-          if (/^[0-9:;<?]*$/.test(body)) break; // incomplete, wait for more bytes
+          if (/^[0-9:;<?]*\$?$/.test(body)) break; // incomplete, wait for more bytes
           i += 2;
           continue;
         }
-        const event = parseCsi(match[1] ?? "", match[2] ?? "", this.held);
-        if (event) events.push(event);
+        const event = parseCsi(match[1] ?? "", match[2] ?? "", this.held, this.cell);
+        if (this.legacy && event?.kind === "key") {
+          // No release comes in the legacy encoding, so a key is released as soon as it is
+          // pressed, and a release that comes anyway was already given.
+          if (event.action === "down") {
+            this.held.delete(event.key);
+            events.push(event, { ...event, action: "up", text: "", repeat: undefined });
+          }
+        } else if (event) {
+          events.push(event);
+        }
         i += 2 + match[0].length;
         continue;
       }
       if (rest === ESC) break;
-      // Plain bytes only arrive for IME commits; kitty keyboard mode encodes keys.
-      const next = rest.indexOf(ESC, 1);
-      const text = next === -1 ? rest : rest.slice(0, next);
+      // Plain bytes only arrive for IME commits; kitty keyboard mode encodes keys. In the legacy
+      // encoding, an ASCII byte after the commit is a key of its own.
+      let end = 0;
+      for (const c of rest) {
+        if (end > 0 && (c === ESC || (this.legacy && c < "\x80"))) break;
+        end += c.length;
+      }
+      const text = rest.slice(0, end);
       if (rest.startsWith(ESC)) {
         i += 1;
         continue;

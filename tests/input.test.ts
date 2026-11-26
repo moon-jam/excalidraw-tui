@@ -85,6 +85,69 @@ describe("parser", () => {
   });
 });
 
+describe("inside tmux", () => {
+  // tmux sends keys in the legacy encoding and the mouse in cells, here of 18x40 pixels.
+  const tmux = (bytes: string) => {
+    const parser = new InputParser();
+    parser.legacy = true;
+    parser.cell = { width: 18, height: 40 };
+    return parser.feed(bytes);
+  };
+  const keys = (events: ReturnType<typeof parse>) =>
+    events.map((e) => (e.kind === "key" ? `${e.action} ${e.key} ${e.text}` : e.kind));
+
+  it("reads the answers that tell it apart from kitty", () => {
+    expect(parse("\x1b[?1016;0$y\x1b[?31u").map((e) => e.kind === "report" && e.report)).toEqual([
+      { type: "mode", mode: 1016, value: 0 },
+      { type: "keyboard" },
+    ]);
+  });
+
+  it("puts a mouse cell at the pixel at its center", () => {
+    expect(tmux("\x1b[<0;10;5M\x1b[<32;11;5M")).toMatchObject([
+      { kind: "mouse", action: "down", x: 9 * 18 + 9, y: 4 * 40 + 20 },
+      { kind: "mouse", action: "move", x: 10 * 18 + 9, y: 4 * 40 + 20 },
+    ]);
+  });
+
+  it("presses and releases each key at once, since no release comes", () => {
+    expect(keys(tmux("rA \r\x7f\t\x1b[A"))).toEqual([
+      "down r r",
+      "up r ",
+      "down a A",
+      "up a ",
+      "down Space  ",
+      "up Space ",
+      "down Enter ",
+      "up Enter ",
+      "down Backspace ",
+      "up Backspace ",
+      "down Tab ",
+      "up Tab ",
+      "down ArrowUp ",
+      "up ArrowUp ",
+    ]);
+    expect(tmux("A")[0]).toMatchObject({ mods: { shift: true } });
+  });
+
+  it("reads Ctrl as a control byte, and ESC first as Alt, or Cmd on macOS", () => {
+    const [save, , undo, , escapeKey] = tmux("\x13\x1bz\x1b");
+    expect(save).toMatchObject({ key: "s", mods: { ctrl: true } });
+    const command = process.platform === "darwin" ? "meta" : "alt";
+    expect(undo).toMatchObject({ key: "z", text: "", mods: { [command]: true } });
+    expect(escapeKey).toMatchObject({ key: "Escape", mods: { ctrl: false } });
+    expect(save && isShortcut(save, "s")).toBe(true);
+  });
+
+  it("presses a key once when a release comes after all, as from a newer tmux", () => {
+    expect(keys(tmux("\x1b[114u\x1b[114;1:3u"))).toEqual(["down r ", "up r "]);
+  });
+
+  it("keeps an input method's commit as text, and the key after it as a key", () => {
+    expect(keys(tmux("中文r"))).toEqual(["text", "down r r", "up r "]);
+  });
+});
+
 describe("event queue", () => {
   it("skips hover moves that a later move replaces, but keeps presses in order", () => {
     // Button code 35 is motion with no button held.
