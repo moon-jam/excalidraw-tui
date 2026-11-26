@@ -13,18 +13,24 @@ You could open excalidraw.com, run it on localhost, or squint at it through a te
 ## Requirements
 
 - kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol
-- Node.js 24 or later
+- Node.js 24 or later, or Bun 1.4.4 or later
 
 ## Install
 
+With npm:
+
 ```bash
-npm install -g github:moon-jam/excalidraw-tui
+npm install -g @moon-jam/excalidraw-tui
 excalidraw-tui drawing.excalidraw
 ```
 
-npm builds the CLI while it installs. Drawing uses the `@napi-rs/canvas` package, which npm installs with a prebuilt binary for your platform (about 30 MB on macOS, 37 MB on Linux). To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
+With [Bun](https://bun.sh), which is as fast and takes less CPU: while you drag, Bun uses 99% of a CPU core where Node uses 130%, and memory averages about 500 MB on both ([benchmarks](docs/benchmarks.md)):
 
-excalidraw-tui also runs on [Bun](https://bun.sh): `bun dist/cli.js drawing.excalidraw` from a clone, tested with Bun 1.4.4. It is as fast as on Node: in a pseudo-terminal that answers like kitty on a retina screen, a drag move reached the screen in 6.8 ms (median of 120 moves, three runs) on both Node 26 and Bun, the first frame came after 1.0 to 1.3 seconds on both, and Bun used about 80% of a CPU core while dragging where Node used about 115%.
+```bash
+bunx --bun @moon-jam/excalidraw-tui drawing.excalidraw
+```
+
+`--bun` makes Bun run it instead of Node. The package comes built, with a prebuilt `@napi-rs/canvas` binary for your platform (about 30 MB on macOS, 37 MB on Linux). To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
 
 ## Usage
 
