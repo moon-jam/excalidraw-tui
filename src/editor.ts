@@ -72,6 +72,8 @@ export class Editor {
   // up, as with pointer capture.
   private pressed?: Element;
   private caretAt?: { x: number; y: number };
+  // A press on the text being edited, until its release, with the index a drag selects from.
+  private textPress?: { anchor?: number };
 
   private constructor(page: Page) {
     this.window = page.window;
@@ -298,6 +300,10 @@ export class Editor {
       const { x, y } = this.lastPress;
       if (Math.abs(at.x - x) > SLOP || Math.abs(at.y - y) > SLOP) this.lastPress.count = 0;
       if (this.overlay.hover(at.x, at.y)) this.queueFlush();
+      if (this.textPress) {
+        this.selectTo(at);
+        return;
+      }
       const init = { ...this.pointer(event), ...pointer, pressure: this.buttons ? 0.5 : 0 };
       target.dispatchEvent(new PointerEvent("pointermove", init));
       target.dispatchEvent(new MouseEvent("mousemove", init));
@@ -312,8 +318,12 @@ export class Editor {
         Date.now(),
         SLOP,
       );
+      if (event.button === "left" && this.pressText(at)) return;
       this.buttons |= bit;
       this.pressed = target;
+    } else if (this.textPress) {
+      this.textPress = undefined;
+      return;
     } else {
       this.buttons &= ~bit;
       if (!this.buttons) this.pressed = undefined;
@@ -452,6 +462,75 @@ export class Editor {
   // caret and the selection over it, placed the way Excalidraw places each line of a text
   // element: lines lineHeight apart, aligned within the element's width, then rotated, scrolled,
   // and zoomed with the element.
+  // In a browser these go to the textarea over the text being edited, not to Excalidraw: a press
+  // places the caret, a drag selects, and a double-click selects a word.
+  private pressText(at: { x: number; y: number }): boolean {
+    const area = this.window.document.activeElement;
+    const index = this.textIndexAt(at, false);
+    if (!(area instanceof this.window.HTMLTextAreaElement) || index === undefined) return false;
+    if (this.lastPress.count === 2) {
+      area.setSelectionRange(...wordAround(area.value, index));
+      this.textPress = {};
+    } else {
+      area.setSelectionRange(index, index);
+      this.textPress = { anchor: index };
+    }
+    this.repaintScene();
+    return true;
+  }
+
+  private selectTo(at: { x: number; y: number }): void {
+    const area = this.window.document.activeElement;
+    const index = this.textIndexAt(at, true);
+    const anchor = this.textPress?.anchor;
+    if (
+      !(area instanceof this.window.HTMLTextAreaElement) ||
+      index === undefined ||
+      anchor === undefined
+    )
+      return;
+    area.setSelectionRange(
+      Math.min(anchor, index),
+      Math.max(anchor, index),
+      index < anchor ? "backward" : "forward",
+    );
+    this.repaintScene();
+  }
+
+  // The textarea index nearest a point in CSS pixels on the text being edited. Outside the
+  // text's box it is undefined, or with clamp the nearest index on its edge, as a drag selects.
+  private textIndexAt(at: { x: number; y: number }, clamp: boolean): number | undefined {
+    const area = this.window.document.activeElement;
+    const editing = this.window.tui?.editingText();
+    if (!(area instanceof this.window.HTMLTextAreaElement) || !editing) return undefined;
+    const { element, zoom, scrollX, scrollY } = editing;
+    const dx = at.x / zoom - scrollX - (element.x + element.width / 2);
+    const dy = at.y / zoom - scrollY - (element.y + element.height / 2);
+    const [cos, sin] = [Math.cos(-element.angle), Math.sin(-element.angle)];
+    let x = dx * cos - dy * sin + element.width / 2;
+    let y = dx * sin + dy * cos + element.height / 2;
+    const inside = x >= 0 && y >= 0 && x <= element.width && y <= element.height;
+    if (!inside && !clamp) return undefined;
+    x = Math.min(Math.max(x, 0), element.width);
+    y = Math.min(Math.max(y, 0), element.height - 1);
+    const context = this.composite;
+    context.save();
+    const lines = textLines(context, element, area.style.fontFamily);
+    const line =
+      lines[Math.min(lines.length - 1, Math.floor(y / (element.fontSize * element.lineHeight)))];
+    let nearest = 0;
+    if (line) {
+      let distance = Number.POSITIVE_INFINITY;
+      for (let i = 0; i <= line.text.length; i++) {
+        if (/[\uDC00-\uDFFF]/.test(line.text[i] ?? "")) continue;
+        const gap = Math.abs(line.left + context.measureText(line.text.slice(0, i)).width - x);
+        if (gap < distance) [nearest, distance] = [line.start + i, gap];
+      }
+    }
+    context.restore();
+    return unwrappedIndex(area.value, element.text, nearest);
+  }
+
   private drawCaret(context: CanvasRenderingContext2D): void {
     this.caretAt = undefined;
     const area = this.window.document.activeElement;
@@ -471,19 +550,14 @@ export class Editor {
     );
     context.rotate(element.angle);
     context.translate(-element.width / 2, -element.height / 2);
-    // This canvas is not one of Excalidraw's, so its font names are not expanded for it.
-    context.font = expandFont(`${element.fontSize}px ${area.style.fontFamily}`);
-    loadGlyphs(element.text);
     context.fillStyle = element.strokeColor;
-    let lineStart = 0;
-    for (const [index, line] of element.text.split("\n").entries()) {
+    for (const { start: lineStart, text: line, left, top } of textLines(
+      context,
+      element,
+      area.style.fontFamily,
+    )) {
       const lineEnd = lineStart + line.length;
-      const width = context.measureText(line).width;
-      const left = { left: 0, center: (element.width - width) / 2, right: element.width - width }[
-        element.textAlign as "left" | "center" | "right"
-      ];
       const x = (at: number) => left + context.measureText(line.slice(0, at - lineStart)).width;
-      const top = index * lineHeight;
       if (start === end && start >= lineStart && start <= lineEnd) {
         context.fillRect(x(start), top, 1, lineHeight);
         const m = context.getTransform();
@@ -497,7 +571,6 @@ export class Editor {
         const from = x(Math.max(start, lineStart));
         context.fillRect(from, top, x(Math.min(end, lineEnd)) - from, lineHeight);
       }
-      lineStart = lineEnd + 1;
     }
     context.restore();
   }
@@ -624,6 +697,59 @@ export function wrappedIndex(value: string, wrapped: string, at: number): number
     index++;
   }
   return index;
+}
+
+// wrappedIndex's inverse: the textarea index for a position in the wrapped text.
+export function unwrappedIndex(value: string, wrapped: string, at: number): number {
+  let [low, high] = [0, value.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (wrappedIndex(value, wrapped, middle) < at) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+// The word, or run of spaces or punctuation, around index, as a double-click selects it.
+export function wordAround(text: string, index: number): [number, number] {
+  for (const { index: start, segment } of new Intl.Segmenter(undefined, {
+    granularity: "word",
+  }).segment(text)) {
+    if (index < start + segment.length || start + segment.length === text.length)
+      return [start, start + segment.length];
+  }
+  return [index, index];
+}
+
+type TextElement = {
+  text: string;
+  fontSize: number;
+  lineHeight: number;
+  width: number;
+  textAlign: string;
+};
+
+// The lines of a text element as Excalidraw draws them, with each line's first index, its left
+// edge for the alignment, and its top, in the element's own units. It sets context's font.
+function textLines(context: CanvasRenderingContext2D, element: TextElement, fontFamily: string) {
+  // This canvas is not one of Excalidraw's, so its font names are not expanded for it.
+  context.font = expandFont(`${element.fontSize}px ${fontFamily}`);
+  loadGlyphs(element.text);
+  let start = 0;
+  return element.text.split("\n").map((text, index) => {
+    const width = context.measureText(text).width;
+    const left = { left: 0, center: (element.width - width) / 2, right: element.width - width }[
+      element.textAlign as "left" | "center" | "right"
+    ];
+    const line = {
+      start,
+      text,
+      left: left ?? 0,
+      top: index * element.fontSize * element.lineHeight,
+    };
+    start += text.length + 1;
+    return line;
+  });
 }
 
 function modifierFlags(mods: Mods) {

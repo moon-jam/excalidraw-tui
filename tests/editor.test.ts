@@ -856,6 +856,48 @@ describe("text editing", () => {
     expect((await texts()).map((t) => t.text)).toEqual(["Hi 中文"]);
   });
 
+  it("places the caret on a click, selects on a drag, and selects a word on a double-click", async () => {
+    await drive(`${key(116)}${at(400, 300)}${typed("hello world")}`);
+    const window = (view as unknown as { window: DOMWindow }).window;
+    const element = window.tui?.editingText()?.element;
+    if (!element) throw new Error("no text is being edited");
+    const [left, right, middle] = [
+      element.x + 1,
+      element.x + element.width - 1,
+      element.y + element.height / 2,
+    ];
+    // Each edit has a textarea of its own, so read the focused one.
+    const selection = () => {
+      const area = window.document.activeElement as HTMLTextAreaElement;
+      return [area.selectionStart, area.selectionEnd];
+    };
+    const press = (x: number, end: "M" | "m" = "M", button = 0) =>
+      `\x1b[<${button};${Math.round(x) + 1};${Math.round(middle) + 1}${end}`;
+    await drive(`${hover(10, 10)}${press(left)}${press(left, "m")}`);
+    expect(selection()).toEqual([0, 0]);
+    await drive(
+      `${hover(10, 10)}${press(left)}${press((left + right) / 2, "M", 32)}${press(right, "M", 32)}${press(right, "m")}`,
+    );
+    expect(selection()).toEqual([0, 11]);
+    // Twice on "world": the second click of a double-click selects the word.
+    const world = element.x + element.width * 0.8;
+    await drive(
+      `${hover(10, 10)}${press(world)}${press(world, "m")}${press(world)}${press(world, "m")}`,
+    );
+    expect(selection()).toEqual([6, 11]);
+    expect(window.tui?.editingText()).not.toBeNull();
+    await drive(esc + esc);
+    // Chinese from an input method: a click between the second and third characters.
+    await drive(`${key(116)}${at(400, 150)}\x1b[0;;20013:25991:23383u`);
+    const chinese = window.tui?.editingText()?.element;
+    if (!chinese) throw new Error("no text is being edited");
+    const x = Math.round(chinese.x + (chinese.width * 2) / 3) + 1;
+    const y = Math.round(chinese.y + chinese.height / 2) + 1;
+    await drive(`${hover(10, 10)}\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`);
+    expect(selection()).toEqual([2, 2]);
+    await drive(esc);
+  });
+
   it("edits with Backspace, the arrows, Shift to select, End, and Enter", async () => {
     const commandEnter = `\x1b[13;${process.platform === "darwin" ? 9 : 5}u`;
     await drive(`${key(116)}${at(400, 200)}${typed("abcd")}${key(127)}`);
