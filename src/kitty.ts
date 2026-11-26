@@ -7,34 +7,39 @@ function graphics(control: string, payload = ""): string {
   return `${ESC}_G${control};${payload}${ESC}\\`;
 }
 
-// Show an image that kitty reads from a temporary file and deletes afterwards, scaled to
-// fill columns x rows cells. The file holds raw RGBA pixels of the size rgba gives. kitty
-// only deletes files whose path contains "tty-graphics-protocol". C=1 keeps the cursor
-// still.
-export function placeFile(
+// Where kitty reads a frame's raw RGBA pixels from: a temporary file, which kitty deletes after
+// reading it, but only when its path contains "tty-graphics-protocol" (t=t), or a POSIX shared
+// memory object, which kitty unlinks after reading it (t=s).
+export type Pixels = { medium: "t" | "s"; name: string };
+
+const base64 = (text: string) => Buffer.from(text).toString("base64");
+
+// Show an image of the size rgba gives, scaled to fill columns x rows cells. C=1 keeps the
+// cursor still.
+export function place(
   id: number,
-  path: string,
+  pixels: Pixels,
   columns: number,
   rows: number,
   rgba: { width: number; height: number },
   z = 0,
 ): string {
   return graphics(
-    `a=T,f=32,s=${rgba.width},v=${rgba.height},t=t,i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
-    Buffer.from(path).toString("base64"),
+    `a=T,f=32,s=${rgba.width},v=${rgba.height},t=${pixels.medium},i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
+    base64(pixels.name),
   );
 }
 
-// Overwrite a rectangle of image id's first frame with raw RGBA pixels read from a temporary
-// file. X=1 replaces the pixels instead of blending, so transparent pixels clear what was there.
-export function editFile(
+// Overwrite a rectangle of image id's first frame. X=1 replaces the pixels instead of blending,
+// so transparent pixels clear what was there.
+export function edit(
   id: number,
-  path: string,
+  pixels: Pixels,
   rect: { x: number; y: number; width: number; height: number },
 ): string {
   return graphics(
-    `a=f,r=1,f=32,X=1,t=t,i=${id},x=${rect.x},y=${rect.y},s=${rect.width},v=${rect.height},q=2`,
-    Buffer.from(path).toString("base64"),
+    `a=f,r=1,f=32,X=1,t=${pixels.medium},i=${id},x=${rect.x},y=${rect.y},s=${rect.width},v=${rect.height},q=2`,
+    base64(pixels.name),
   );
 }
 
@@ -42,16 +47,24 @@ export function deleteAllImages(): string {
   return graphics("a=d,d=A,q=2");
 }
 
-// Ask whether the terminal supports graphics, then for the window and cell sizes in
-// pixels. Every terminal answers the final device attributes query, so its reply marks
-// the end of the answers.
-export const QUERY = [
-  graphics("i=31,s=1,v=1,a=q,t=d,f=24", "AAAA"),
-  `${ESC}[14t`,
-  `${ESC}[16t`,
-  `${ESC}]11;?${ESC}\\`, // background color, to pick a light or dark editor
-  `${ESC}[c`,
-].join("");
+export const GRAPHICS_PROBE = 31;
+export const SHARED_MEMORY_PROBE = 32;
+
+// Ask whether the terminal supports graphics and, given a shared memory object that holds one
+// pixel, whether it reads shared memory, then for the window and cell sizes in pixels. Every
+// terminal answers the final device attributes query, so its reply marks the end of the answers.
+export function query(sharedMemory?: string): string {
+  return [
+    graphics(`i=${GRAPHICS_PROBE},s=1,v=1,a=q,t=d,f=24`, "AAAA"),
+    sharedMemory
+      ? graphics(`i=${SHARED_MEMORY_PROBE},s=1,v=1,a=q,t=s,f=32`, base64(sharedMemory))
+      : "",
+    `${ESC}[14t`,
+    `${ESC}[16t`,
+    `${ESC}]11;?${ESC}\\`, // background color, to pick a light or dark editor
+    `${ESC}[c`,
+  ].join("");
+}
 
 // kitty keyboard flags: 1 disambiguate, 2 report press/repeat/release, 4 report alternate
 // keys, 8 report every key as an escape code, 16 include the text a key produces. With 4, a
@@ -87,7 +100,7 @@ export function pointerShape(operation: ">" | "=" | "<", name = ""): string {
 
 // OSC 52: set the system clipboard to text.
 export function copyToClipboard(text: string): string {
-  return `${ESC}]52;c;${Buffer.from(text).toString("base64")}${ESC}\\`;
+  return `${ESC}]52;c;${base64(text)}${ESC}\\`;
 }
 
 export function moveTo(row: number, column: number): string {

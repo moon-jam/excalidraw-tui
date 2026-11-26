@@ -30,7 +30,7 @@ With [Bun](https://bun.sh), which is as fast and takes less CPU: while you drag,
 bunx --bun @moon-jam/excalidraw-tui drawing.excalidraw
 ```
 
-`--bun` makes Bun run it instead of Node. The package comes built, with a prebuilt `@napi-rs/canvas` binary for your platform (about 30 MB on macOS, 37 MB on Linux). To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
+`--bun` makes Bun run it instead of Node. The package comes built, with a prebuilt `@napi-rs/canvas` binary for your platform (about 30 MB on macOS, 37 MB on Linux), and on macOS koffi's 1.2 MB native module, which hands frames to kitty in shared memory. To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
 
 ## Usage
 
@@ -73,7 +73,7 @@ A .excalidraw file is data, and excalidraw-tui treats one from someone else that
 - Nothing leaves the machine. jsdom loads no URL, and excalidraw-tui blocks the network APIs it has. Embedded web pages are not loaded and links do not open.
 - Images come only from the drawing itself. An image that names a file path or URL instead of embedding its data is shown as a placeholder, so a drawing cannot read a picture from your disk into an export.
 - Text from a drawing or a file name cannot send the terminal escape sequences: the status line and error messages print control characters as `\x1b` and the like.
-- The frames for kitty go to a temporary directory only you can enter, and saving writes a new file next to the drawing before replacing it, refusing a symlink planted at that name.
+- The frames for kitty go to shared memory objects only you can open, or to a temporary directory only you can enter, and saving writes a new file next to the drawing before replacing it, refusing a symlink planted at that name.
 
 A huge or deeply nested drawing can still make excalidraw-tui slow or run out of memory, as it can in a browser.
 

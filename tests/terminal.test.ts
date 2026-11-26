@@ -1,11 +1,12 @@
 import { EventEmitter } from "node:events";
 import { existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { SharedMemory } from "../src/shm.ts";
 import { Terminal } from "../src/terminal.ts";
 
 // A terminal on fake streams, 80x24 cells, that records what the CLI writes.
-function fake() {
+function fake(shm?: SharedMemory) {
   const written: string[] = [];
   const input = Object.assign(new EventEmitter(), {
     setRawMode: () => input,
@@ -17,9 +18,10 @@ function fake() {
   const terminal = new Terminal(
     input as unknown as typeof process.stdin,
     output as unknown as typeof process.stdout,
+    shm,
   );
   terminal.enter();
-  return { terminal, written };
+  return { terminal, written, input };
 }
 
 describe("the cursor, where kitty draws an input method's preedit", () => {
@@ -59,6 +61,88 @@ describe("the files kitty reads frames from", () => {
     expect(statSync(directory).mode & 0o777).toBe(0o700);
     terminal.leave();
     expect(existsSync(directory)).toBe(false);
+  });
+});
+
+describe("shared memory frames", () => {
+  // Shared memory kept in a map, as kitty sees it: it reads an object and unlinks it.
+  function memory() {
+    const objects = new Map<string, Buffer>();
+    const shm: SharedMemory = {
+      write: (name, data) => {
+        if (objects.has(name)) throw new Error("EEXIST");
+        objects.set(name, Buffer.from(data));
+      },
+      unlink: (name) => objects.delete(name),
+    };
+    return { objects, shm };
+  }
+  const sizes = "\x1b[4;480;640t\x1b[6;20;8t\x1b[?62;c";
+  const frame = { layer: "scene" as const, width: 2, height: 1, data: Buffer.from("rgbargba") };
+  const named = (written: string[]) =>
+    Buffer.from(
+      /a=T,[^;]*t=s,[^;]*;([A-Za-z0-9+/=]*)/.exec(written.join(""))?.[1] ?? "",
+      "base64",
+    ).toString();
+
+  it("are used once the terminal reads the one-pixel probe", async () => {
+    const { objects, shm } = memory();
+    const { terminal, written, input } = fake(shm);
+    const answer = terminal.query();
+    const probe = Buffer.from(
+      /i=32,[^;]*t=s[^;]*;([A-Za-z0-9+/=]*)/.exec(written.join(""))?.[1] ?? "",
+      "base64",
+    );
+    expect(objects.get(probe.toString())).toEqual(Buffer.alloc(4));
+    input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\${sizes}`);
+    expect(await answer).toMatchObject({ graphics: true, sharedMemory: true });
+    expect(objects.size).toBe(0);
+
+    terminal.draw(frame);
+    const name = named(written);
+    expect(name.length).toBeLessThanOrEqual(31);
+    expect(objects.get(name)?.toString()).toBe("rgbargba");
+    // An object kitty never read is not left behind for the life of the machine.
+    terminal.leave();
+    expect(objects.size).toBe(0);
+  });
+
+  it("are removed 30 seconds on when kitty left them unread", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const { objects, shm } = memory();
+      const { terminal, written, input } = fake(shm);
+      const answer = terminal.query();
+      input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\${sizes}`);
+      await answer;
+      terminal.draw(frame);
+      const first = named(written);
+      vi.advanceTimersByTime(29_000);
+      terminal.draw(frame);
+      expect(objects.has(first)).toBe(true);
+      vi.advanceTimersByTime(2_000);
+      terminal.draw(frame);
+      expect(objects.has(first)).toBe(false);
+      expect(objects.size).toBe(2);
+      terminal.leave();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("give way to files when the terminal cannot read the probe", async () => {
+    const { objects, shm } = memory();
+    const { terminal, written, input } = fake(shm);
+    const answer = terminal.query();
+    input.emit(
+      "data",
+      `\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;EBADF:Failed to read image file\x1b\\${sizes}`,
+    );
+    expect(await answer).toMatchObject({ graphics: true, sharedMemory: false });
+    terminal.draw(frame);
+    expect(written.join("")).toMatch(/a=T,[^;]*t=t,/);
+    expect(objects.size).toBe(0);
+    terminal.leave();
   });
 });
 

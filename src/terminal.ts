@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,17 +8,22 @@ import {
   copyToClipboard,
   deleteAllImages,
   ENTER,
-  editFile,
+  edit,
+  GRAPHICS_PROBE,
   LEAVE,
   moveTo,
-  placeFile,
+  type Pixels,
+  place,
   pointerShape,
-  QUERY,
+  query,
+  SHARED_MEMORY_PROBE,
   statusLine,
 } from "./kitty.ts";
+import { type SharedMemory, sharedMemory } from "./shm.ts";
 
 export type Capabilities = {
   graphics: boolean;
+  sharedMemory?: boolean;
   textArea?: { width: number; height: number };
   cell?: { width: number; height: number };
   // 0 is black, 1 is white. Undefined when the terminal does not answer OSC 11.
@@ -34,13 +40,20 @@ export class Terminal {
   private ime?: { row: number; column: number };
   private active = false;
   private pointer?: string;
+  // Shared memory frames, once the terminal has read the probe. Names are random per run, and
+  // macOS allows at most 31 characters.
+  private shm?: SharedMemory;
+  private shmPrefix = `/excalidraw-${randomBytes(4).toString("hex")}`;
+  private shmReadable = false;
+  private unread: { name: string; at: number }[] = [];
 
   private input: NodeJS.ReadStream;
   private output: NodeJS.WriteStream;
 
-  constructor(input = process.stdin, output = process.stdout) {
+  constructor(input = process.stdin, output = process.stdout, shm = sharedMemory()) {
     this.input = input;
     this.output = output;
+    this.shm = shm;
   }
 
   get rows(): number {
@@ -70,6 +83,7 @@ export class Terminal {
     this.pointer = undefined;
     this.output.write(LEAVE);
     rmSync(this.frames, { recursive: true, force: true });
+    for (const { name } of this.unread.splice(0)) this.shm?.unlink(name);
     this.input.off("data", this.handleData);
     this.input.setRawMode(false);
     this.input.pause();
@@ -90,36 +104,84 @@ export class Terminal {
         }
       };
     });
-    this.output.write(QUERY);
+    const probe = this.probeSharedMemory();
+    this.output.write(query(probe));
     await done;
     this.onReport = undefined;
-    const capabilities: Capabilities = { graphics: false };
+    if (probe) this.shm?.unlink(probe);
+    const capabilities: Capabilities = { graphics: false, sharedMemory: false };
     for (const report of this.reports) {
-      if (report.type === "graphics") capabilities.graphics = report.ok;
+      if (report.type === "graphics" && report.id === GRAPHICS_PROBE) {
+        capabilities.graphics = report.ok;
+      }
+      if (report.type === "graphics" && report.id === SHARED_MEMORY_PROBE) {
+        capabilities.sharedMemory = report.ok;
+      }
       if (report.type === "textArea") capabilities.textArea = report;
       if (report.type === "cell") capabilities.cell = report;
       if (report.type === "background") capabilities.backgroundLuminance = report.luminance;
     }
+    this.shmReadable = capabilities.sharedMemory === true;
     return capabilities;
   }
 
-  // Each write gets its own file, since kitty reads and deletes it later than the next frame
-  // may be written.
+  // One pixel in shared memory for the terminal to read, or none when this platform has no
+  // shared memory.
+  private probeSharedMemory(): string | undefined {
+    if (!this.shm) return undefined;
+    const name = `${this.shmPrefix}-0`;
+    try {
+      this.shm.write(name, Buffer.alloc(4));
+      return name;
+    } catch {
+      return undefined;
+    }
+  }
+
   draw(frame: Frame): void {
     if (!this.active) return;
     const id = frame.layer === "scene" ? 1 : 2;
-    this.written += 1;
-    const path = join(this.frames, `${id}-${this.written}.rgba`);
-    writeFileSync(path, frame.data);
+    const pixels = this.store(frame.data);
     if (frame.rect) {
-      this.output.write(editFile(id, path, frame.rect) + this.park());
+      this.output.write(edit(id, pixels, frame.rect) + this.park());
     } else {
       // Under the text (a negative z), so the text kitty draws over the cells, such as an
       // input method's preedit, shows above the images. The controls go above the drawing.
       const z = frame.layer === "scene" ? -2 : -1;
-      const image = placeFile(id, path, this.columns, this.rows - 1, frame, z);
+      const image = place(id, pixels, this.columns, this.rows - 1, frame, z);
       this.output.write(moveTo(1, 1) + image + this.park());
     }
+  }
+
+  // Each frame gets its own file or shared memory object, since kitty reads and removes it later
+  // than the next frame may be written.
+  private store(data: Buffer): Pixels {
+    this.written += 1;
+    if (this.shm && this.shmReadable) {
+      const name = `${this.shmPrefix}-${this.written}`;
+      try {
+        this.shm.write(name, data);
+        this.track(name);
+        return { medium: "s", name };
+      } catch {
+        this.shmReadable = false;
+      }
+    }
+    const path = join(this.frames, `${this.written}.rgba`);
+    writeFileSync(path, data);
+    return { medium: "t", name: path };
+  }
+
+  // kitty leaves an object unread when it rejects the command first, such as an edit of an image
+  // it no longer has, and the object would then stay in memory until the machine restarts. kitty
+  // reads frames in order within milliseconds, so one still there after 30 seconds never will be.
+  private track(name: string): void {
+    const now = performance.now();
+    for (let old = this.unread[0]; old && now - old.at > 30_000; old = this.unread[0]) {
+      this.unread.shift();
+      this.shm?.unlink(old.name);
+    }
+    this.unread.push({ name, at: now });
   }
 
   // Where kitty draws an input method's preedit: the cell under the text caret while text is

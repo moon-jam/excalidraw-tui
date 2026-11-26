@@ -26,7 +26,7 @@ export type InputEvent =
   | { kind: "report"; report: Report };
 
 export type Report =
-  | { type: "graphics"; ok: boolean }
+  | { type: "graphics"; id: number; ok: boolean }
   | { type: "textArea"; width: number; height: number }
   | { type: "cell"; width: number; height: number }
   | { type: "background"; luminance: number }
@@ -267,8 +267,10 @@ export class InputParser {
       if (rest.startsWith(`${ESC}_G`)) {
         const end = rest.indexOf(`${ESC}\\`);
         if (end === -1) break;
-        const body = rest.slice(3, end);
-        events.push(report({ type: "graphics", ok: body.split(";")[1] === "OK" }));
+        // A reply such as i=31;OK, or i=32;EBADF:... for an error.
+        const [control = "", message] = rest.slice(3, end).split(";");
+        const id = Number(/(?:^|,)i=(\d+)/.exec(control)?.[1]);
+        events.push(report({ type: "graphics", id, ok: message === "OK" }));
         i += end + 2;
         continue;
       }

@@ -71,8 +71,9 @@ const RULE = "=".repeat(78);
 export function thirdPartyLicenses(metafiles: Metafile[], fontsDir: string): string {
   const parts = [
     "Third-party software in excalidraw-tui's dist/.\n\n" +
-      "jsdom and @napi-rs/canvas are installed by npm next to dist/, not bundled into it, and\n" +
-      "carry their own license files.",
+      "jsdom and @napi-rs/canvas, which carry their own license files, and on macOS koffi's\n" +
+      "native module (@koromix/koffi-darwin-*, MIT) are installed by npm next to dist/, not\n" +
+      "bundled into it.",
   ];
   for (const dir of packageDirs(metafiles)) {
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));

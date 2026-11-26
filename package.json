@@ -54,5 +54,9 @@
     "react-dom": "19.3.1",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
+  },
+  "optionalDependencies": {
+    "@koromix/koffi-darwin-arm64": "3.3.7",
+    "@koromix/koffi-darwin-x64": "3.3.7"
   }
 }

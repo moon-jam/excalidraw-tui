@@ -4,27 +4,34 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { viewportFor } from "../src/app.ts";
-import { editFile, placeFile, statusLine } from "../src/kitty.ts";
+import { edit, place, statusLine } from "../src/kitty.ts";
 
 describe("graphics protocol", () => {
+  const file = { medium: "t", name: "/tmp/tty-graphics-protocol-x.rgba" } as const;
+
   it("sends the temporary file path base64 encoded", () => {
-    const path = "/tmp/tty-graphics-protocol-x.rgba";
-    expect(placeFile(2, path, 80, 23, { width: 8, height: 6 })).toBe(
-      `\x1b_Ga=T,f=32,s=8,v=6,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(path).toString("base64")}\x1b\\`,
+    expect(place(2, file, 80, 23, { width: 8, height: 6 })).toBe(
+      `\x1b_Ga=T,f=32,s=8,v=6,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(file.name).toString("base64")}\x1b\\`,
+    );
+  });
+
+  it("names a shared memory object instead of a file with t=s", () => {
+    expect(
+      place(1, { medium: "s", name: "/excalidraw-1a2b3c4d-7" }, 80, 23, { width: 8, height: 6 }),
+    ).toBe(
+      `\x1b_Ga=T,f=32,s=8,v=6,t=s,i=1,c=80,r=23,z=0,q=2,C=1;${Buffer.from("/excalidraw-1a2b3c4d-7").toString("base64")}\x1b\\`,
     );
   });
 
   it("gives the pixel size of a raw RGBA frame", () => {
-    expect(
-      placeFile(1, "/tmp/tty-graphics-protocol-x.rgba", 80, 23, { width: 800, height: 600 }),
-    ).toContain("\x1b_Ga=T,f=32,s=800,v=600,t=t,i=1,c=80,r=23,z=0,q=2,C=1;");
+    expect(place(1, file, 80, 23, { width: 800, height: 600 })).toContain(
+      "\x1b_Ga=T,f=32,s=800,v=600,t=t,i=1,c=80,r=23,z=0,q=2,C=1;",
+    );
   });
 
   it("overwrites a rectangle of an image's first frame without blending", () => {
     const rect = { x: 10, y: 5, width: 8, height: 6 };
-    expect(editFile(1, "/tmp/tty-graphics-protocol-x.rgba", rect)).toContain(
-      "\x1b_Ga=f,r=1,f=32,X=1,t=t,i=1,x=10,y=5,s=8,v=6,q=2;",
-    );
+    expect(edit(1, file, rect)).toContain("\x1b_Ga=f,r=1,f=32,X=1,t=t,i=1,x=10,y=5,s=8,v=6,q=2;");
   });
 });
 

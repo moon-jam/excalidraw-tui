@@ -64,11 +64,12 @@ describe("parser", () => {
   });
 
   it("reads the terminal's answers to the capability query", () => {
-    const reports = parse("\x1b_Gi=31;OK\x1b\\\x1b[4;800;1200t\x1b[6;32;16t\x1b[?62;c").map((e) =>
-      e.kind === "report" ? e.report : undefined,
-    );
+    const reports = parse(
+      "\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;EBADF:Failed to read image file\x1b\\\x1b[4;800;1200t\x1b[6;32;16t\x1b[?62;c",
+    ).map((e) => (e.kind === "report" ? e.report : undefined));
     expect(reports).toEqual([
-      { type: "graphics", ok: true },
+      { type: "graphics", id: 31, ok: true },
+      { type: "graphics", id: 32, ok: false },
       { type: "textArea", width: 1200, height: 800 },
       { type: "cell", width: 16, height: 32 },
       { type: "deviceAttributes" },
