@@ -100,6 +100,8 @@ What was tried, measured over 300 drag moves:
 - Without `--external-memory-accounted-in-global-limit`, the peak drops by about 180 MB, and a drag takes twice the CPU.
 - A minor collection after every frame drops the peak by about 190 MB, and a drag takes about 70% more CPU. Every 10 frames makes no difference, because the canvases outlive a minor collection.
 - Reading back the drawing once instead of on every frame lowered the peak by about 60 MB, within the noise. `canvas.data()` copies as `getImageData()` does, so there is no buffer to reuse.
+- Shrinking a replaced canvas to 0x0 or 1x1 frees nothing: @napi-rs/canvas keeps its pixels until the canvas is collected. Memory freed by a collection is reused by later canvases rather than returned, so the footprint is a high-water mark and only fewer canvases alive at once lowers it.
+- Drawing the shape being created straight onto the canvas, as Excalidraw does when it exports, instead of through a cached canvas made on every frame, saved about 20 MB on average and 4% CPU, and the median drag latency went from 14.4 to 16.0 ms, so it was left out. Most of the growth is the 15 MB read back on every frame and Excalidraw's paths, both freed only by a collection.
 
 Each of these trades smoothness for memory, so excalidraw-tui keeps the current behavior.
 
