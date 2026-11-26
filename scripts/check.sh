@@ -15,6 +15,11 @@ if [[ ! -d node_modules ]]; then
 fi
 
 base=$1
+# After a force-push, the push's previous head is not in this clone, so check every commit.
+if [[ -n $base ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  echo "$base is not in this clone, so every commit is checked."
+  base=$(git rev-list --max-parents=0 HEAD | tail -1)
+fi
 failed=()
 gate() {
   local name=$1
