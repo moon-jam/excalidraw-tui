@@ -9,21 +9,21 @@ bun scripts/bench.ts
 
 ## Results
 
-Five runs on each runtime, alternating, on an Apple M4 with macOS 26.5.1 at a load average of 1.5 to 2.4. Each cell is the median, with the range in parentheses.
+Five runs on each runtime, alternating, on an Apple M4 with macOS 26.5.1 at a load average of 2.7 to 3.7. Each cell is the median, with the range in parentheses.
 
-|                                                                               | Node 26.13.1        | Bun 1.4.4           |
-| ----------------------------------------------------------------------------- | ------------------- | ------------------- |
-| First frame                                                                   | 701 ms (660 to 742) | 743 ms (680 to 910) |
-| Drag move to frame, median of 120 moves                                       | 7.0 ms (6.9 to 7.2) | 7.3 ms (7.1 to 7.4) |
-| Drag move to frame, 90th percentile                                           | 8.2 ms (8.0 to 8.5) | 9.0 ms (8.5 to 9.4) |
-| Frames a second at 120 moves a second                                         | 115 (115 to 115)    | 113 (113 to 114)    |
-| CPU while dragging, share of one core                                         | 130% (129 to 132)   | 99% (98 to 99)      |
-| Memory (RSS) after opening                                                    | 230 MB (204 to 234) | 196 MB (195 to 201) |
-| Memory (RSS) average while dragging, from a later run at a load of 4.5 to 5.2 | 523 MB (494 to 554) | 481 MB (477 to 527) |
-| Memory (RSS) peak while dragging                                              | 781 MB (717 to 788) | 608 MB (587 to 643) |
-| Memory (RSS) 2 seconds after the drag                                         | 433 MB (423 to 448) | 403 MB (377 to 462) |
+|                                         | Node 26.13.1        | Bun 1.4.5           |
+| --------------------------------------- | ------------------- | ------------------- |
+| First frame                             | 669 ms (593 to 696) | 777 ms (683 to 802) |
+| Drag move to frame, median of 120 moves | 6.4 ms (6.3 to 6.4) | 6.7 ms (6.6 to 6.9) |
+| Drag move to frame, 90th percentile     | 7.4 ms (7.2 to 7.6) | 8.3 ms (8.0 to 8.7) |
+| Frames a second at 120 moves a second   | 121 (121 to 121)    | 118 (118 to 119)    |
+| CPU while dragging, share of one core   | 127% (125 to 128)   | 92% (91 to 93)      |
+| Memory (RSS) after opening              | 224 MB (204 to 230) | 197 MB (195 to 199) |
+| Memory (RSS) average while dragging     | 561 MB (549 to 585) | 473 MB (463 to 480) |
+| Memory (RSS) peak while dragging        | 696 MB (685 to 732) | 587 MB (539 to 607) |
+| Memory (RSS) 2 seconds after the drag   | 598 MB (595 to 609) | 368 MB (364 to 398) |
 
-Every move drew a frame in every run. Bun used about a quarter less CPU while dragging, at nearly the same latency. Memory averaged about the same on both while dragging. The peak depends on when a garbage collection happens, so it varies more from run to run: in the later run it was 670 MB on Node and 569 MB on Bun. At that load, a drag move took about 14 ms to reach its frame on both, at about 65 frames a second. [architecture.md](architecture.md#memory) explains where the memory goes and what was tried.
+Every move drew a frame in every run. Bun used about a quarter less CPU while dragging, at nearly the same latency, and about 90 MB less memory on average. The peak depends on when a garbage collection happens, so it varies more from run to run. [architecture.md](architecture.md#memory) explains where the memory goes and what was tried.
 
 ## Compared with excalidraw.com in Chrome
 

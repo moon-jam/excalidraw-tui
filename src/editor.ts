@@ -243,22 +243,31 @@ export class Editor {
     const { data } = scene.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     // Excalidraw's dark theme is a CSS filter on its canvases, which jsdom does not apply.
-    // Skia's ctx.filter took about 35 ms a frame, so darken() applies the same color matrix.
-    if (this.dark) darken(pixels);
-    this.send("scene", pixels, width, height);
+    // Skia's ctx.filter took about 35 ms a frame, so darken() applies the same color matrix,
+    // to the changed rectangle only: the whole frame took 13% of the CPU while dragging.
+    this.send("scene", pixels, width, height, this.dark ? darken : undefined);
   }
 
   // Writing a whole 2394x1560 layer took about 10 ms, and a drag, a hover, or a scroll usually
   // changes a fraction of it, so only the changed rectangle goes to kitty.
-  private send(layer: Layer, pixels: Buffer, width: number, height: number): void {
+  private send(
+    layer: Layer,
+    pixels: Buffer,
+    width: number,
+    height: number,
+    finish?: (rgba: Buffer) => Buffer,
+  ): void {
     const last = this.sent[layer];
     this.sent[layer] = { pixels, width, height };
     if (!last || last.width !== width || last.height !== height) {
-      this.frameListener?.({ layer, data: pixels, width, height });
+      const data = finish ? finish(Buffer.from(pixels)) : pixels;
+      this.frameListener?.({ layer, data, width, height });
       return;
     }
     const rect = changedRect(last.pixels, pixels, width, height);
-    if (rect) this.frameListener?.({ layer, data: crop(pixels, width, rect), width, height, rect });
+    if (!rect) return;
+    const data = crop(pixels, width, rect);
+    this.frameListener?.({ layer, data: finish ? finish(data) : data, width, height, rect });
   }
 
   private canvas(): HTMLCanvasElement {
