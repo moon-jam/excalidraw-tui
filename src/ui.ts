@@ -263,7 +263,22 @@ export class Overlay {
       context.rect(item.clip.x, item.clip.y, item.clip.width, item.clip.height);
       context.clip();
     }
-    if (item.filter) context.filter = item.filter;
+    if (item.filter) {
+      // Skia filters a layer the size of the clip, the whole window without one: with the
+      // properties panel open, its swatches took about 55 ms of every help scroll tick.
+      const edge = (at: number, round: (n: number) => number) => round(at * scale) / scale;
+      const left = edge(box.x - 1, Math.floor);
+      const top = edge(box.y - 1, Math.floor);
+      context.beginPath();
+      context.rect(
+        left,
+        top,
+        edge(box.x + box.width + 1, Math.ceil) - left,
+        edge(box.y + box.height + 1, Math.ceil) - top,
+      );
+      context.clip();
+      context.filter = item.filter;
+    }
     const fill = item.hover && this.hovered === item.element ? item.hover : item.fill;
     const shape = () => {
       context.beginPath();
