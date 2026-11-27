@@ -1027,6 +1027,43 @@ describe("dark frames", () => {
   });
 });
 
+describe("a frame rate cap", () => {
+  it("draws a change after a pause at once, at most that many a second, and the last move", async () => {
+    const capped = await Editor.open({
+      scene: null,
+      viewport: { width: 800, height: 500, scale: 1 },
+      webDir: "dist/web",
+      transparent: true,
+      maxFps: 20,
+    });
+    try {
+      let frames = 0;
+      await capped.onFrame((frame) => {
+        if (frame.layer === "scene") frames++;
+      });
+      const input = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await capped.input(event);
+      };
+      await input("\x1b[114u\x1b[114;1:3u\x1b[<0;401;201M");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      frames = 0;
+      const started = performance.now();
+      await input("\x1b[<32;405;203M");
+      expect(frames).toBe(1);
+      for (let i = 2; i <= 40; i++) await input(`\x1b[<32;${401 + i * 4};${201 + i * 2}M`);
+      await input("\x1b[<0;561;281m");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const seconds = (performance.now() - started) / 1000;
+      expect(frames).toBeGreaterThan(0);
+      expect(frames).toBeLessThanOrEqual(Math.ceil(seconds * 20) + 1);
+      const [box] = JSON.parse(await capped.serialize()).elements;
+      expect([box.width, box.height]).toEqual([160, 80]);
+    } finally {
+      await capped.close();
+    }
+  });
+});
+
 describe("the caret", () => {
   it("sits at the end of the typed text, not inside it", async () => {
     const scale = 2;

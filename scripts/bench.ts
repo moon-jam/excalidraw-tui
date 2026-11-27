@@ -1,13 +1,16 @@
 // The first frame, a drag's latency and frame rate, CPU, and memory, for a retina kitty window
 // of 133x40 cells. Run `npm run build` first, then `node scripts/bench.ts` or
-// `bun scripts/bench.ts`. Writing frames to kitty is left out. Mouse positions are that
+// `bun scripts/bench.ts`, with `--max-fps N` to cap the frame rate as the CLI does. Writing frames to kitty is left out. Mouse positions are that
 // window's pixels, twice the CSS pixels, and stay clear of the properties panel.
 import { cpus } from "node:os";
+import { parseArgs } from "node:util";
 import { Editor } from "../src/editor.ts";
 import { type InputEvent, InputParser, takeNext } from "../src/input.ts";
 import { readScene } from "../src/scene.ts";
 
 const viewport = { width: 1197, height: 780, scale: 2 };
+const maxFps =
+  Number(parseArgs({ options: { "max-fps": { type: "string" } } }).values["max-fps"]) || undefined;
 const RATE = 120;
 const events = (bytes: string) => new InputParser().feed(bytes);
 const at = (button: number, x: number, y: number, end: "M" | "m" = "M") =>
@@ -34,6 +37,7 @@ const editor = await Editor.open({
   webDir: "dist/web",
   transparent: true,
   theme: "dark",
+  maxFps,
 });
 let frames = 0;
 let onScene = () => {};
@@ -104,7 +108,7 @@ const average = (name: string) => Math.round((memory[name]?.sum ?? 0) / (memory[
 console.log(
   [
     `${runtime}, ${process.platform} ${process.arch}, ${cpus()[0]?.model ?? "unknown CPU"}`,
-    `view ${viewport.width * viewport.scale}x${viewport.height * viewport.scale} pixels`,
+    `view ${viewport.width * viewport.scale}x${viewport.height * viewport.scale} pixels${maxFps ? `, at most ${maxFps} frames/s` : ""}`,
     `first frame           ${Math.round(firstFrame)} ms`,
     `drag, move to frame   median ${ms(percentile(0.5))}, p90 ${ms(percentile(0.9))}, ${missed} of 120 moves drew no frame`,
     `drag at ${RATE} moves/s  ${Math.round(pacedFrames / seconds)} frames/s, ${Math.round(((used.user + used.system) / 1e6 / seconds) * 100)}% of one core`,

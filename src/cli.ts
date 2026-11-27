@@ -10,14 +10,14 @@ import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
 
 const USAGE = `Usage:
-  excalidraw-tui [--scale N] <file.excalidraw>
+  excalidraw-tui [--scale N] [--max-fps N] <file.excalidraw>
   excalidraw-tui export <file.excalidraw> --out <file.png> [--scale N]
 
 Edits the drawing in the kitty terminal with the real Excalidraw editor, which runs inside
 excalidraw-tui with no browser, its toolbar, properties panel, zoom and undo buttons, and
 context menu drawn in the terminal. Ctrl+S saves, Ctrl+Q quits. The file is created on the
 first save if it does not exist. The main menu, the library, and inserting images are left
-out.`;
+out. --max-fps caps the frames a second, such as 60 to take less CPU while you drag.`;
 
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "web");
 
@@ -43,11 +43,14 @@ async function main(argv: string[]): Promise<void> {
     options: {
       out: { type: "string", short: "o" },
       scale: { type: "string" },
+      "max-fps": { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
   const scale = values.scale === undefined ? undefined : Number(values.scale);
   if (scale !== undefined && !(scale > 0)) throw new Error("--scale must be a positive number");
+  const maxFps = values["max-fps"] === undefined ? undefined : Number(values["max-fps"]);
+  if (maxFps !== undefined && !(maxFps > 0)) throw new Error("--max-fps must be a positive number");
   if (values.help || positionals.length === 0) {
     console.log(USAGE);
     return;
@@ -60,7 +63,7 @@ async function main(argv: string[]): Promise<void> {
   }
   const file = positionals[0];
   if (!file || positionals.length > 1) throw new Error(USAGE);
-  await run(file, { webDir, scale });
+  await run(file, { webDir, scale, maxFps });
 }
 
 main(process.argv.slice(2)).catch((error: Error) => {

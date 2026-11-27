@@ -6,7 +6,7 @@ import { type InputEvent, isShortcut, takeNext } from "./input.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
 
-type AppOptions = { webDir: string; scale?: number };
+type AppOptions = { webDir: string; scale?: number; maxFps?: number };
 
 const HELP = "Ctrl+S save  Ctrl+Q quit";
 
@@ -87,6 +87,7 @@ export async function run(file: string, options: AppOptions): Promise<void> {
       webDir: options.webDir,
       transparent: true,
       theme: (capabilities.backgroundLuminance ?? 0) < 0.5 ? "dark" : "light",
+      maxFps: options.maxFps,
     });
     const editor = await Promise.race([opening, aborted]);
     editor.onClipboard((text) => terminal.copy(text));

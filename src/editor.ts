@@ -20,6 +20,8 @@ type EditorOptions = {
   webDir: string;
   transparent?: boolean;
   theme?: "light" | "dark";
+  // Frames a second at most; without it, a frame follows every change.
+  maxFps?: number;
 };
 
 type Layer = "scene" | "controls";
@@ -64,6 +66,10 @@ export class Editor {
   private sent: Partial<Record<Layer, { pixels: Buffer; width: number; height: number }>> = {};
   private sceneDirty = true;
   private flushQueued = false;
+  // With --max-fps, the time between drawings sent, and when the last one went out.
+  private interval: number;
+  private sceneSent = Number.NEGATIVE_INFINITY;
+  private sceneTimer?: NodeJS.Timeout;
   private buttons = 0;
   private lastPress: Press = { button: "", x: 0, y: 0, at: 0, count: 0 };
   private overlay: Overlay;
@@ -76,7 +82,8 @@ export class Editor {
   private textPress?: { anchor?: number };
   private pointerAt?: { x: number; y: number };
 
-  private constructor(page: Page) {
+  private constructor(page: Page, maxFps?: number) {
+    this.interval = maxFps ? 1000 / maxFps : 0;
     this.window = page.window;
     this.scheduler = page.scheduler;
     this.size = page.size;
@@ -107,7 +114,7 @@ export class Editor {
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    const editor = new Editor(page);
+    const editor = new Editor(page, options.maxFps);
     await editor.settle();
     page.saveCode();
     return editor;
@@ -191,6 +198,7 @@ export class Editor {
 
   async close(): Promise<void> {
     this.frameListener = undefined;
+    clearTimeout(this.sceneTimer);
     this.scheduler.stop();
     this.window.close();
   }
@@ -213,7 +221,17 @@ export class Editor {
 
   private flush(): void {
     if (!this.frameListener) return;
-    if (this.sceneDirty) this.sendScene();
+    if (this.sceneDirty) {
+      // A change after a pause goes out at once; changes closer together wait for the next
+      // slot, where the latest of them goes out, since composing a drawing costs most.
+      const wait = this.sceneSent + this.interval - performance.now();
+      if (wait <= 0) this.sendScene();
+      else
+        this.sceneTimer ??= setTimeout(() => {
+          this.sceneTimer = undefined;
+          this.queueFlush();
+        }, wait);
+    }
     const controls = this.overlay.render(this.size.scale);
     if (controls) {
       const { data } = controls
@@ -226,6 +244,7 @@ export class Editor {
 
   private sendScene(): void {
     this.sceneDirty = false;
+    this.sceneSent = performance.now();
     const layers = [...this.window.document.querySelectorAll("canvas.excalidraw__canvas")];
     const { width = 0, height = 0 } = (layers[0] as HTMLCanvasElement | undefined) ?? {};
     if (!width || !height) return;
