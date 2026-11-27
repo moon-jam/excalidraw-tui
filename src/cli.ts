@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Interrupted, run } from "./app.ts";
 import { cacheDir } from "./cache.ts";
+import { configFile, positive, readConfig } from "./config.ts";
 import { Editor } from "./editor.ts";
 import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
@@ -17,7 +18,11 @@ Edits the drawing in the kitty terminal with the real Excalidraw editor, which r
 excalidraw-tui with no browser, its toolbar, properties panel, zoom and undo buttons, and
 context menu drawn in the terminal. Ctrl+S saves, Ctrl+Q quits. The file is created on the
 first save if it does not exist. The main menu, the library, and inserting images are left
-out. --max-fps caps the frames a second, such as 60 to take less CPU while you drag.`;
+out. --max-fps caps the frames a second, such as 60 to take less CPU while you drag.
+
+Options left off the command line come from this file when it exists, such as
+{"maxFps": 60, "scale": 2}:
+  ${configFile()}`;
 
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "web");
 
@@ -47,10 +52,9 @@ async function main(argv: string[]): Promise<void> {
       help: { type: "boolean", short: "h" },
     },
   });
-  const scale = values.scale === undefined ? undefined : Number(values.scale);
-  if (scale !== undefined && !(scale > 0)) throw new Error("--scale must be a positive number");
-  const maxFps = values["max-fps"] === undefined ? undefined : Number(values["max-fps"]);
-  if (maxFps !== undefined && !(maxFps > 0)) throw new Error("--max-fps must be a positive number");
+  const scale = values.scale === undefined ? undefined : positive("--scale", Number(values.scale));
+  const maxFps =
+    values["max-fps"] === undefined ? undefined : positive("--max-fps", Number(values["max-fps"]));
   if (values.help || positionals.length === 0) {
     console.log(USAGE);
     return;
@@ -63,7 +67,9 @@ async function main(argv: string[]): Promise<void> {
   }
   const file = positionals[0];
   if (!file || positionals.length > 1) throw new Error(USAGE);
-  await run(file, { webDir, scale, maxFps });
+  // The config is for the editor: export's --scale is the PNG's.
+  const config = readConfig();
+  await run(file, { webDir, scale: scale ?? config.scale, maxFps: maxFps ?? config.maxFps });
 }
 
 main(process.argv.slice(2)).catch((error: Error) => {
