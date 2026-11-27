@@ -83,7 +83,7 @@ tmux reports the mouse in cells: it does not know mode 1016 and answers DECRQM w
 
 ## Saving and exporting
 
-Ctrl+S (or Cmd+S) calls `window.tui.serialize()`, which uses Excalidraw's own `serializeAsJSON`, and `writeScene()` in `src/scene.ts` writes a sibling file and renames it over the drawing, so a crash never leaves half a file. The terminal view draws a transparent background so the drawing sits on the terminal's own background; saving and exporting write the drawing's original `viewBackgroundColor` instead. `excalidraw-tui export` opens the drawing in `Editor` without a terminal and calls `window.tui.exportPng()`, which runs Excalidraw's `exportToBlob`; @napi-rs/canvas encodes the PNG.
+Ctrl+S (or Cmd+S) calls `window.tui.serialize()`, which uses Excalidraw's own `serializeAsJSON`, and `writeScene()` in `src/scene.ts` writes a sibling file and renames it over the drawing, so a crash never leaves half a file. Started without a file, the drawing is untitled, and the first save asks for a name at the status line (`promptInput()` in `src/prompt.ts`): a name without an extension gets `.excalidraw`, and a file already there is replaced only after a second Enter. A drawing starts unmodified, so quitting one that nothing changed takes one Ctrl+Q. The terminal view draws a transparent background so the drawing sits on the terminal's own background; saving and exporting write the drawing's original `viewBackgroundColor` instead. `excalidraw-tui export` opens the drawing in `Editor` without a terminal and calls `window.tui.exportPng()`, which runs Excalidraw's `exportToBlob`; @napi-rs/canvas encodes the PNG.
 
 ## Start, resize, and exit
 

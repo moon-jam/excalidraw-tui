@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { Editor, type Viewport } from "./editor.ts";
 import { type InputEvent, isShortcut, takeNext } from "./input.ts";
+import { promptInput, promptText, type SavePrompt } from "./prompt.ts";
 import { parseScene, readScene, writeScene } from "./scene.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
 
@@ -57,8 +58,9 @@ export class Interrupted extends Error {
   }
 }
 
-export async function run(file: string, options: AppOptions): Promise<void> {
-  const scene = existsSync(file) ? readScene(file) : null;
+// With no file, the first save asks for a name at the status line.
+export async function run(file: string | undefined, options: AppOptions): Promise<void> {
+  const scene = file && existsSync(file) ? readScene(file) : null;
   const terminal = new Terminal();
   let abort: (error: Error) => void = () => {};
   const aborted = new Promise<never>((_, reject) => {
@@ -102,48 +104,88 @@ export async function run(file: string, options: AppOptions): Promise<void> {
 }
 
 async function session(
-  file: string,
+  opened: string | undefined,
   terminal: Terminal,
   editor: Editor,
   initialCapabilities: Capabilities,
   scale?: number,
 ) {
-  const name = basename(file);
+  let file = opened;
   let capabilities = initialCapabilities;
   let savedVersion = -1;
   let confirmQuit = false;
   let notice = "";
+  let prompt: SavePrompt | undefined;
+  // kitty draws an input method's preedit at the cursor, so keep it under the text caret, or
+  // after the name typed at the save prompt.
+  const placeCursor = () => {
+    const caret = editor.caret();
+    const cell = capabilities.cell;
+    terminal.imeAt(
+      prompt
+        ? { row: terminal.rows, column: 2 + promptText(prompt).caret }
+        : caret && cell
+          ? {
+              row: Math.floor(caret.y / cell.height) + 1,
+              column: Math.floor(caret.x / cell.width) + 1,
+            }
+          : undefined,
+    );
+  };
   const show = async () => {
-    const dirty = (await editor.version()) !== savedVersion;
-    terminal.status(`${name}${dirty ? " (modified)" : ""}  ${notice || HELP}`);
+    if (prompt) {
+      terminal.status(promptText(prompt).text);
+    } else {
+      const dirty = (await editor.version()) !== savedVersion;
+      const name = file ? basename(file) : "untitled";
+      terminal.status(`${name}${dirty ? " (modified)" : ""}  ${notice || HELP}`);
+    }
+    placeCursor();
+  };
+  // A failed save keeps the editor open with the changes, so the user can retry.
+  const save = async (path: string) => {
+    try {
+      const json = await editor.serialize();
+      parseScene(json, "the editor's drawing");
+      writeScene(path, json);
+      file = path;
+      savedVersion = await editor.version();
+      notice = `saved ${basename(path)}`;
+      prompt = undefined;
+    } catch (error) {
+      const message = `save failed: ${(error as Error).message}`;
+      if (prompt) prompt = { ...prompt, error: message };
+      else notice = message;
+    }
+    confirmQuit = false;
   };
 
   await editor.onFrame((frame) => {
     terminal.draw(frame);
   });
-  // Read after the first frame: Excalidraw bumps element versions while it restores a file.
-  if (existsSync(file)) savedVersion = await editor.version();
+  // Read after the first frame: Excalidraw bumps element versions while it restores a file. A
+  // new drawing starts unmodified, since quitting it loses nothing.
+  savedVersion = await editor.version();
   await show();
 
   await new Promise<void>((resolve, reject) => {
     // Apply events one at a time so a slow one never reorders the next.
     let queue = Promise.resolve();
     const handle = async (event: InputEvent) => {
+      if (prompt && !isShortcut(event, "q") && event.kind !== "mouse" && event.kind !== "wheel") {
+        const result = promptInput(prompt, event);
+        if ("save" in result) await save(result.save);
+        else if ("cancel" in result) prompt = undefined;
+        else if ("prompt" in result) prompt = result.prompt;
+        return show();
+      }
       if (isShortcut(event, "s")) {
-        // A failed save keeps the editor open with the changes, so the user can retry.
-        try {
-          const json = await editor.serialize();
-          parseScene(json, "the editor's drawing");
-          writeScene(file, json);
-          savedVersion = await editor.version();
-          notice = `saved ${name}`;
-        } catch (error) {
-          notice = `save failed: ${(error as Error).message}`;
-        }
-        confirmQuit = false;
+        if (file) await save(file);
+        else prompt = { value: "" };
         return show();
       }
       if (isShortcut(event, "q")) {
+        prompt = undefined;
         const dirty = (await editor.version()) !== savedVersion;
         if (!dirty || confirmQuit) return resolve();
         confirmQuit = true;
@@ -152,17 +194,7 @@ async function session(
       }
       await editor.input(event);
       terminal.pointerAs(editor.pointerShape());
-      // kitty draws an input method's preedit at the cursor, so keep it under the text caret.
-      const caret = editor.caret();
-      const cell = capabilities.cell;
-      terminal.imeAt(
-        caret && cell
-          ? {
-              row: Math.floor(caret.y / cell.height) + 1,
-              column: Math.floor(caret.x / cell.width) + 1,
-            }
-          : undefined,
-      );
+      placeCursor();
       // Pointer motion and key releases do not change the drawing, so keep the notice.
       const passive =
         (event.kind === "mouse" && event.action === "move") ||

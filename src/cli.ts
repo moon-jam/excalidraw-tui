@@ -11,14 +11,14 @@ import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
 
 const USAGE = `Usage:
-  excalidraw-tui [--scale N] [--max-fps N] <file.excalidraw>
+  excalidraw-tui [--scale N] [--max-fps N] [file.excalidraw]
   excalidraw-tui export <file.excalidraw> --out <file.png> [--scale N]
 
 Edits the drawing in the kitty terminal with the real Excalidraw editor, which runs inside
 excalidraw-tui with no browser, its toolbar, properties panel, zoom and undo buttons, and
 context menu drawn in the terminal. Ctrl+S saves, Ctrl+Q quits. The file is created on the
-first save if it does not exist. The main menu, the library, and inserting images are left
-out.
+first save if it does not exist; with no file, the first save asks for a name. The main menu,
+the library, and inserting images are left out.
 
 --max-fps caps the frames a second, 30 unless set; 0 turns the cap off. Fewer frames take less
 CPU while you drag, and the drawing trails the pointer by up to a frame: about 60% of a CPU core
@@ -65,7 +65,7 @@ async function main(argv: string[]): Promise<void> {
     values["max-fps"] === undefined
       ? undefined
       : checked("maxFps", Number(values["max-fps"]), "--max-fps");
-  if (values.help || positionals.length === 0) {
+  if (values.help) {
     console.log(USAGE);
     return;
   }
@@ -76,7 +76,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   const file = positionals[0];
-  if (!file || positionals.length > 1) throw new Error(USAGE);
+  if (positionals.length > 1) throw new Error(USAGE);
   // The config is for the editor: export's --scale is the PNG's.
   const config = readConfig();
   await run(file, {
