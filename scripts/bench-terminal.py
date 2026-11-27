@@ -38,7 +38,7 @@ def cases(work, port):
     return {
         "tui": ("tui", cli + [run]),
         "tui-60": ("tui", cli + ["--max-fps", "60", run]),
-        "tui-30": ("tui", cli + ["--max-fps", "30", run]),
+        "tui-nocap": ("tui", cli + ["--max-fps", "0", run]),
         "tb-excalidraw.com": ("tb", ["terminal-browser", "open", "https://excalidraw.com/", "--no-merge"]),
         "tb-localhost": ("tb", ["terminal-browser", "open", f"http://127.0.0.1:{port}/", "--no-merge"]),
     }
@@ -336,7 +336,7 @@ def report(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--cases", default="tui,tui-60,tb-excalidraw.com,tb-localhost")
+    parser.add_argument("--cases", default="tui,tui-60,tui-nocap,tb-excalidraw.com,tb-localhost")
     parser.add_argument("--results", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.results:

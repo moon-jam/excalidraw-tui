@@ -37,14 +37,16 @@ export function readConfig(file = configFile()): Options {
     if (!KEYS.includes(key)) {
       throw new Error(`${file} has "${key}"; it takes ${KEYS.join(" and ")}`);
     }
-    options[key as keyof Options] = positive(`"${key}" in ${file}`, value);
+    options[key as keyof Options] = checked(key as keyof Options, value, `"${key}" in ${file}`);
   }
   return options;
 }
 
-export function positive(name: string, value: unknown): number {
-  if (typeof value !== "number" || !(value > 0) || !Number.isFinite(value)) {
-    throw new Error(`${name} must be a positive number`);
+// maxFps 0 turns the cap off; a scale must be above 0.
+export function checked(key: keyof Options, value: unknown, name: string): number {
+  const least = key === "maxFps" ? 0 : Number.MIN_VALUE;
+  if (typeof value !== "number" || !(value >= least) || !Number.isFinite(value)) {
+    throw new Error(`${name} must be ${key === "maxFps" ? "0 or more" : "a positive number"}`);
   }
   return value;
 }

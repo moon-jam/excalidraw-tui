@@ -7,7 +7,7 @@ node scripts/bench.ts
 bun scripts/bench.ts
 ```
 
-`--max-fps N` caps the frame rate as the CLI's option does.
+It runs with no frame cap, while the CLI caps at 30 frames a second unless told otherwise; `--max-fps N` caps it as the CLI's option does.
 
 ## Results
 
@@ -42,16 +42,16 @@ excalidraw-tui takes a little less memory on average than a Chrome started just 
 
 ## Compared with Excalidraw in terminal-browser
 
-[terminal-browser](https://github.com/zenbu-labs/terminal-browser) 0.15.4 runs Chromium in the terminal, so it can show excalidraw.com in kitty too. `scripts/bench-terminal.py` opens a kitty window and runs these cases in it in turn: excalidraw-tui, excalidraw-tui with `--max-fps 60` and with `--max-fps 30`, terminal-browser with excalidraw.com, and terminal-browser with a localhost page that holds only the `@excalidraw/excalidraw` excalidraw-tui bundles. It sits in a pseudo-terminal between kitty and the editor and times each input, from writing it to the first kitty graphics command the editor writes back, after 50 ms without output: the drags `scripts/bench.ts` makes, ten right-clicks that open the context menu, and 30 wheel ticks in the help dialog. CPU and memory are summed over every process of each editor, and memory is the physical footprint. Run it from kitty on macOS, with terminal-browser installed, after `npm run build`; `--cases` picks some of them:
+[terminal-browser](https://github.com/zenbu-labs/terminal-browser) 0.15.4 runs Chromium in the terminal, so it can show excalidraw.com in kitty too. `scripts/bench-terminal.py` opens a kitty window and runs these cases in it in turn: excalidraw-tui as it starts, at 30 frames a second, with `--max-fps 60`, and with no cap (`--max-fps 0`), terminal-browser with excalidraw.com, and terminal-browser with a localhost page that holds only the `@excalidraw/excalidraw` excalidraw-tui bundles. It sits in a pseudo-terminal between kitty and the editor and times each input, from writing it to the first kitty graphics command the editor writes back, after 50 ms without output: the drags `scripts/bench.ts` makes, ten right-clicks that open the context menu, and 30 wheel ticks in the help dialog. CPU and memory are summed over every process of each editor, and memory is the physical footprint. Run it from kitty on macOS, with terminal-browser installed, after `npm run build`; `--cases` picks some of them:
 
 ```bash
 python3 scripts/bench-terminal.py
-python3 scripts/bench-terminal.py --cases tui,tui-60,tui-30
+python3 scripts/bench-terminal.py --cases tui,tui-60,tui-nocap
 ```
 
 Five rounds on an Apple M4 with macOS 26.5.1, in a kitty 0.50.0 window of 2820x1710 pixels, at a load average of 3.0 to 3.3, except 7.5 at the start of the first round. Each cell is the median, with the range in parentheses:
 
-|                                       | excalidraw-tui         | terminal-browser, excalidraw.com | terminal-browser, localhost |
+|                                       | excalidraw-tui, no cap | terminal-browser, excalidraw.com | terminal-browser, localhost |
 | ------------------------------------- | ---------------------- | -------------------------------- | --------------------------- |
 | Drag move to frame                    | 9.3 ms (9.1 to 9.9)    | 28.1 ms (27.1 to 32.3)           | 49.0 ms (48.6 to 49.9)      |
 | Frames a second at 120 moves a second | 84 (48 to 89)          | 60 (59 to 60)                    | 59 (29 to 60)               |
@@ -64,15 +64,15 @@ Five rounds on an Apple M4 with macOS 26.5.1, in a kitty 0.50.0 window of 2820x1
 
 Every run ended with the shapes it drew. On excalidraw.com, 7 or 8 of the 10 right-clicks in each run drew no frame, so its context menu cell covers the rest. In the first round, at the higher load, excalidraw-tui drew 48 frames a second, and the localhost page missed 70 of the 120 drag moves.
 
-excalidraw-tui answers a drag move in a third of the time and draws more frames, at half the memory. terminal-browser takes far less CPU, because Chromium draws on the GPU, which the CPU column does not count, and it draws at most about 60 frames a second. Its main process holds about 620 to 700 MB and its GPU process 420 to 480 MB. Neither CPU column counts kitty.
+With no cap, excalidraw-tui answers a drag move in a third of the time and draws more frames, at half the memory. terminal-browser takes far less CPU, because Chromium draws on the GPU, which the CPU column does not count, and it draws at most about 60 frames a second. Its main process holds about 620 to 700 MB and its GPU process 420 to 480 MB. Neither CPU column counts kitty.
 
 The wheel ticks here are the line-sized steps kitty sends. On a trackpad, terminal-browser also scrolls in pixels with momentum: its `native-scroll-helper` reads macOS's own scroll events, which kitty does not pass to programs. excalidraw-tui moves 60 CSS pixels a tick.
 
 ### Frame rate caps
 
-`--max-fps` sends a drawing at most that many times a second: a change after a pause goes out at once, and changes closer together wait for the next slot. Five rounds of the three excalidraw-tui cases, in the same window, at a load average of 2.2 at the start and 7.9 at the end:
+The CLI sends a drawing at most 30 times a second unless `--max-fps` or the config file sets another rate, and `--max-fps 0` turns the cap off. A change after a pause goes out at once, and changes closer together wait for the next slot. Five rounds of the three excalidraw-tui cases, in the same window, at a load average of 2.2 at the start and 7.9 at the end:
 
-|                                       | excalidraw-tui         | `--max-fps 60`         | `--max-fps 30`         |
+|                                       | No cap, `--max-fps 0`  | `--max-fps 60`         | 30, the default        |
 | ------------------------------------- | ---------------------- | ---------------------- | ---------------------- |
 | Drag move to frame, after a pause     | 9.4 ms (9.1 to 9.9)    | 9.3 ms (9.2 to 9.5)    | 9.6 ms (9.0 to 12.1)   |
 | Frames a second at 120 moves a second | 83 (71 to 86)          | 57 (57 to 58)          | 30 (29 to 30)          |
