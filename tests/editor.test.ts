@@ -949,23 +949,27 @@ describe("text editing", () => {
     expect(view.caret()).toBeUndefined();
   });
 
-  it("acts on a key whose press an input method swallowed, unless text is being edited", async () => {
+  it("acts on a shortcut whose press an input method swallowed, and on no other key", async () => {
     const rectangles = async () =>
       (
         JSON.parse(await view.serialize()).elements as { type: string; isDeleted: boolean }[]
       ).filter((e) => e.type === "rectangle" && !e.isDeleted).length;
     const before = await rectangles();
     const textsBefore = (await texts()).length;
-    // While editing, Zhuyin's swallowed r is part of composing: no letter, no tool.
+    const swipe = "\x1b[<0;601;101M\x1b[<32;651;121M\x1b[<32;701;141M\x1b[<0;701;141m";
+    // While editing, the input method's r is part of composing: no letter, no tool.
     await drive(`${esc}${key(116)}${at(600, 150)}\x1b[114;1:3u${esc}`);
     expect((await texts()).length).toBe(textsBefore);
-    await drive("\x1b[<0;601;101M\x1b[<32;651;121M\x1b[<32;701;141M\x1b[<0;701;141m");
+    await drive(swipe);
     expect(await rectangles()).toBe(before);
-    // Without text editing, the same release alone picks the rectangle tool, as r does.
-    await drive(`${esc}\x1b[114;1:3u`);
-    await drive("\x1b[<0;601;101M\x1b[<32;651;121M\x1b[<32;701;141M\x1b[<0;701;141m");
+    // Nor does it pick the rectangle tool otherwise, as in a browser.
+    await drive(`${esc}\x1b[114;1:3u${swipe}`);
+    expect(await rectangles()).toBe(before);
+    // A shortcut does act: undo, as Cmd+Z or Ctrl+Z, with only its release.
+    await drive(`${esc}${key(114)}${swipe}`);
     expect(await rectangles()).toBe(before + 1);
-    await drive(esc);
+    await drive(`${esc}\x1b[122;${command}:3u`);
+    expect(await rectangles()).toBe(before);
   });
 
   it("types keys the US layout does not have, and Shift's capitals and symbols", async () => {

@@ -419,10 +419,9 @@ export class Editor {
     const target = document.activeElement ?? document.body;
     const mods = keyMods(event);
     if (event.swallowed) {
-      // An input method took the press and kitty sent only the release. While text is edited,
-      // the input method used the key to compose, so drop it. Otherwise, and for Ctrl or Cmd
-      // shortcuts, press the key first, as it was pressed.
-      if (!(mods.ctrl || mods.meta) && this.editable(target)) return;
+      // An input method took the press and kitty sent only the release. A Ctrl or Cmd shortcut
+      // still acts, as in a browser, so press it first; any other key was the input method's.
+      if (!(mods.ctrl || mods.meta)) return;
       this.key({ ...event, action: "down", text: "", swallowed: undefined });
     }
     const key = domKey(event);
