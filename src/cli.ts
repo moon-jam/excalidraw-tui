@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Interrupted, run } from "./app.ts";
 import { cacheDir } from "./cache.ts";
-import { checked, configFile, readConfig } from "./config.ts";
+import { checked, configCommand, configFile, DEFAULT_MAX_FPS, readConfig } from "./config.ts";
 import { Editor } from "./editor.ts";
 import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
@@ -13,6 +13,7 @@ import { readScene } from "./scene.ts";
 const USAGE = `Usage:
   excalidraw-tui [--scale N] [--max-fps N] [file.excalidraw]
   excalidraw-tui export <file.excalidraw> --out <file.png> [--scale N]
+  excalidraw-tui config [key [value | default]]
 
 Edits the drawing in the kitty terminal with the real Excalidraw editor, which runs inside
 excalidraw-tui with no browser, its toolbar, properties panel, zoom and undo buttons, and
@@ -24,12 +25,9 @@ the library, and inserting images are left out.
 CPU while you drag, and the drawing trails the pointer by up to a frame: about 60% of a CPU core
 at 30, 100% at 60, and 150% with no cap, measured on an Apple M4.
 
-Options left off the command line come from this file when it exists, such as
-{"maxFps": 60, "scale": 2}:
+Options left off the command line come from the config file: \`excalidraw-tui config maxFps
+60\` sets one, \`excalidraw-tui config\` lists them, and the keys are maxFps and scale. The file is
   ${configFile()}`;
-
-// Smooth enough for drawing, at about 60% of a CPU core while you drag instead of 150%.
-const DEFAULT_MAX_FPS = 30;
 
 const webDir = join(dirname(fileURLToPath(import.meta.url)), "web");
 
@@ -67,6 +65,10 @@ async function main(argv: string[]): Promise<void> {
       : checked("maxFps", Number(values["max-fps"]), "--max-fps");
   if (values.help) {
     console.log(USAGE);
+    return;
+  }
+  if (positionals[0] === "config") {
+    console.log(configCommand(positionals.slice(1)));
     return;
   }
   if (positionals[0] === "export") {
