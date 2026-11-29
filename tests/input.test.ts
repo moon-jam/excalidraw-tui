@@ -240,7 +240,7 @@ describe("input methods", () => {
   });
 
   it("marks a release whose press an input method swallowed, as kitty sends it", () => {
-    // Recorded in kitty with flags 31 and macOS Zhuyin on: r gives only its release.
+    // A release with no press before it, as kitty sends for a key an input method took.
     expect(parse("\x1b[114;1:3u")).toEqual([
       { kind: "key", action: "up", key: "r", text: "", mods: expect.any(Object), swallowed: true },
     ]);
@@ -265,6 +265,20 @@ describe("input methods", () => {
     ).toHaveLength(1);
     // Zhuyin on, Ctrl+Q twice: each release counts, so a second one confirms quitting.
     expect(parse("\x1b[113;5:3u\x1b[113;5:3u").filter((e) => isShortcut(e, "q"))).toHaveLength(2);
+  });
+
+  it("names a shortcut by its key on a US layout while Zhuyin types a symbol there", () => {
+    // Recorded in kitty 0.50.0 with macOS Zhuyin on: Ctrl+Q comes as ㄆ with q as the base
+    // layout key. Ctrl+S, by the same layout, would come as ㄋ with s.
+    const ctrlQ = "\x1b[57442;5u\x1b[12550::113;5u\x1b[12550::113;5:3u";
+    expect(parse(ctrlQ).filter((e) => isShortcut(e, "q"))).toHaveLength(1);
+    expect(parse("\x1b[12555::115;5u").filter((e) => isShortcut(e, "s"))).toHaveLength(1);
+    // Without Ctrl or Cmd, the key stays what the layout types: r's release comes as ㄐ, with no
+    // base layout key, as a tool key does nothing in a browser while Zhuyin is on.
+    expect(parse("\x1b[12560;1:3u\x1b[12551::97;1:3u")).toEqual([
+      { kind: "key", action: "up", key: "ㄐ", text: "", mods: expect.any(Object), swallowed: true },
+      { kind: "key", action: "up", key: "ㄇ", text: "", mods: expect.any(Object), swallowed: true },
+    ]);
   });
 
   it("keeps a key's own text as a key press: Shift's capitals and symbols, Space, other layouts", () => {

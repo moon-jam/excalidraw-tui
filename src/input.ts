@@ -168,7 +168,11 @@ function parseCsi(
   }
   if (final === "u") {
     const [codes, modsField, textField] = params.split(";");
-    const code = Number((codes ?? "").split(":")[0]);
+    const [primary, , base] = (codes ?? "").split(":").map((c) => Number(c) || 0);
+    // A shortcut names the key where it sits on a US layout, which kitty gives as the base
+    // layout key when the layout types something else there: ㄆ for q while Zhuyin is on.
+    const shortcut = decodeMods(Number((modsField ?? "1").split(":")[0]) || 1);
+    const code = base && (shortcut.ctrl || shortcut.meta) ? base : (primary ?? 0);
     const text = textField
       ? String.fromCodePoint(...textField.split(":").map((c) => Number(c)))
       : "";
