@@ -27,6 +27,8 @@ Five runs on each runtime, alternating, on an Apple M4 with macOS 26.5.1 at a lo
 
 Every move drew a frame in every run. Bun used about a quarter less CPU while dragging, at nearly the same latency, and about 90 MB less memory on average. The peak depends on when a garbage collection happens, so it varies more from run to run. [architecture.md](architecture.md#memory) explains where the memory goes and what was tried.
 
+At the 30 frames a second the CLI caps at by default (`--max-fps 30`), five more runs on each runtime, alternating, at a load average of 1.9 to 2.9: a drag took 52% of a CPU core (50 to 53) on Node and 42% (41 to 43) on Bun, and memory averaged 456 MB (436 to 463) on Node and 401 MB (397 to 415) on Bun, while both drew 29 to 30 frames a second.
+
 ## Compared with excalidraw.com in Chrome
 
 `scripts/bench-chrome.mjs` makes the same two drags in a real Chrome 158 tab on excalidraw.com, driven through the Chrome DevTools Protocol's input events, with the tab's viewport fixed at 1197x780 CSS pixels at a device pixel ratio of 2. It samples the physical footprint of all that Chrome's processes every 0.3 seconds with macOS's `footprint` tool, the number Chrome's task manager shows as Memory Footprint. RSS would overstate Chrome, because each of its processes maps the same Chromium framework. For excalidraw-tui, a single process, the footprint and RSS agree within the run-to-run spread, so its row comes from `scripts/bench.ts`. Ranges of four Chrome runs and five excalidraw-tui runs, all at a load of about 4 to 5:
