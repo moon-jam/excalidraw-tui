@@ -1,5 +1,8 @@
 # excalidraw-tui
 
+[![npm](https://img.shields.io/npm/v/@moon-jam/excalidraw-tui)](https://www.npmjs.com/package/@moon-jam/excalidraw-tui)
+[![License: MIT](https://img.shields.io/github/license/moon-jam/excalidraw-tui)](LICENSE)
+
 Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) terminal, with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
 
 ![excalidraw-tui running in kitty](docs/screenshot.png)
