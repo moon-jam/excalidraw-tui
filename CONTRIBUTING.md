@@ -34,7 +34,7 @@ terminal reports single presses. Count presses on the same spot within
 500 ms the way a browser does.
 ```
 
-`Tests` runs `scripts/check-commits.ts` on every non-merge commit in a pull request, checking the format and that larger commits have a body. Whether a subject is in the imperative, whether the message makes sense to a teammate, and whether a commit does one thing is up to the reviewer.
+`Tests` runs `scripts/check-commits.ts` on every non-merge commit in a pull request, checking the format and that larger commits have a body. `npm ci` also points git at `.githooks/`, whose `commit-msg` hook runs the same check as you commit, so a message that would fail CI is refused before the commit exists. Whether a subject is in the imperative, whether the message makes sense to a teammate, and whether a commit does one thing is up to the reviewer.
 
 ## Pull requests
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { problems } from "../scripts/check-commits.ts";
+import { cleanMessage, problems } from "../scripts/check-commits.ts";
 
 describe("commit messages", () => {
   it("accepts a well-formed message", () => {
@@ -34,5 +34,16 @@ describe("commit messages", () => {
     expect(problems("Fix the bug\n\nCo-authored-by: A <a@example.com>\n", 30).join()).toMatch(
       /explain what and why/,
     );
+  });
+});
+
+describe("the commit-msg hook's message", () => {
+  it("drops the comment lines and everything below the scissors line, as git does", () => {
+    const file =
+      "Draw the overview diagram\n\nExplain why.\n# Please enter the commit message\n# ------------------------ >8 ------------------------\ndiff --git a/x b/x\n";
+    expect(cleanMessage(file)).toBe("Draw the overview diagram\n\nExplain why.\n");
+    expect(problems(cleanMessage(`${"A".repeat(53)}\n# comment\n`))).toEqual([
+      "the subject has 53 characters, keep it within 50",
+    ]);
   });
 });

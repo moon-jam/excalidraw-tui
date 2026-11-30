@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const TYPE_PREFIX = /^[a-z]+(\([^)]*\))?!?: /;
 const TRAILER = /^[A-Za-z-]+: /;
@@ -31,6 +32,16 @@ export function problems(message: string, changedLines = 0): string[] {
   return found;
 }
 
+// A message file as git hands it to the commit-msg hook, without the comment lines git drops.
+export function cleanMessage(text: string): string {
+  const kept: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^# -+ >8 -+$/.test(line)) break;
+    if (!line.startsWith("#")) kept.push(line);
+  }
+  return kept.join("\n").replace(/\n*$/, "\n");
+}
+
 function git(...args: string[]): string {
   return execFileSync("git", args, { encoding: "utf8" });
 }
@@ -44,7 +55,21 @@ function changedLines(sha: string): number {
   return total;
 }
 
-if (import.meta.main) {
+function stagedLines(): number {
+  let total = 0;
+  for (const row of git("diff", "--cached", "--numstat").split("\n")) {
+    const [added, deleted] = row.split("\t");
+    if (added && deleted && added !== "-") total += Number(added) + Number(deleted);
+  }
+  return total;
+}
+
+if (import.meta.main && process.argv[2] === "--message") {
+  // shortcut: an amend counts only the newly staged lines, so the body rule can miss it there; CI checks again.
+  const found = problems(cleanMessage(readFileSync(process.argv[3] ?? "", "utf8")), stagedLines());
+  for (const problem of found) console.log(`commit message: ${problem}`);
+  process.exitCode = found.length ? 1 : 0;
+} else if (import.meta.main) {
   const base = process.argv[2];
   if (!base) {
     console.error("usage: node scripts/check-commits.ts BASE");

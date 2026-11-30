@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -20,6 +20,13 @@ import {
 import { thirdPartyLicenses } from "./licenses.ts";
 
 const watch = process.argv.includes("--watch");
+
+// npm ci in a clone points git at .githooks, so a commit message is checked as it is written.
+if (process.env.npm_lifecycle_event === "prepare") {
+  try {
+    execFileSync("git", ["config", "core.hooksPath", ".githooks"], { stdio: "ignore" });
+  } catch {}
+}
 
 // npm run dev: the editor runs on what was built, and after each rebuild it closes and opens
 // again, which clears what was drawn and not saved. Its own arguments, such as a file, follow.
