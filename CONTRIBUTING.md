@@ -51,7 +51,7 @@ npm ci
 scripts/check.sh main
 ```
 
-`scripts/check.sh` runs Biome (lint and format), `tsc`, the build, and the tests, which is what CI runs. The build also writes `dist/THIRD_PARTY_LICENSES` (`scripts/licenses.ts`) and fails when a bundled package ships no license file and `licenses/packages/` has none for it, or when a font folder has no license recorded; add the upstream license text there, with its source. Given a base, it also checks commit messages, that each diagram's `.excalidraw` and `.png` changed together, and that a change to `src/`, `scripts/build.ts`, or `package-lock.json` either updates [`docs/benchmarks.md`](docs/benchmarks.md) or carries a `Benchmarks:` trailer in a commit message saying why its numbers still hold. `npx biome check --write` fixes formatting.
+`scripts/check.sh` runs Biome (lint and format), `tsc`, the build, and the tests, which is what CI runs. The build also writes `dist/THIRD_PARTY_LICENSES` (`scripts/licenses.ts`) and fails when a bundled package ships no license file and `licenses/packages/` has none for it, or when a font folder has no license recorded; add the upstream license text there, with its source. Given a base, it also checks commit messages, that each diagram's `.excalidraw` and `.png` changed together, and that a change to `src/`, `scripts/build.ts`, or a dependency's version either updates [`docs/benchmarks.md`](docs/benchmarks.md) or carries a `Benchmarks:` trailer in a commit message saying why its numbers still hold. `npx biome check --write` fixes formatting.
 
 ## Diagrams
 

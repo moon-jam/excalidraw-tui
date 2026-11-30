@@ -59,13 +59,17 @@ diagrams_sync() {
   return $status
 }
 
-# Code on the path from input to frame changes the numbers in docs/benchmarks.md, so a range
-# that changes it either updates them or says in a commit message why they still hold.
+# Code on the path from input to frame changes the numbers in docs/benchmarks.md, and so does a
+# new version of a dependency, which changes its resolved URL and integrity in package-lock.json;
+# a release's version bump does not. Such a range either updates the numbers or says in a commit
+# message why they still hold.
 benchmarks_sync() {
-  [[ -z $(git diff --name-only "$base" HEAD -- src scripts/build.ts package-lock.json) ]] && return 0
+  [[ -z $(git diff --name-only "$base" HEAD -- src scripts/build.ts) ]] &&
+    [[ -z $(git diff --name-only -G'"(resolved|integrity)"' "$base" HEAD -- package-lock.json) ]] &&
+    return 0
   [[ -n $(git diff --name-only "$base" HEAD -- docs/benchmarks.md) ]] && return 0
   git log --format=%B "$base..HEAD" | grep -q '^Benchmarks: ' && return 0
-  echo "src/, scripts/build.ts, or package-lock.json changed and docs/benchmarks.md did not."
+  echo "src/, scripts/build.ts, or a dependency changed and docs/benchmarks.md did not."
   echo "Rerun the scripts it names and update it, or add a trailer such as"
   echo "'Benchmarks: unchanged, only the help text moved' to a commit message."
   return 1
