@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -7,10 +8,62 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { type BuildOptions, build, context, type Metafile, type Plugin } from "esbuild";
+import {
+  type BuildOptions,
+  build,
+  context,
+  formatMessages,
+  type Message,
+  type Metafile,
+  type Plugin,
+} from "esbuild";
 import { thirdPartyLicenses } from "./licenses.ts";
 
 const watch = process.argv.includes("--watch");
+
+// npm run dev: the editor runs on what was built, and after each rebuild it closes and opens
+// again, which clears what was drawn and not saved. Its own arguments, such as a file, follow.
+const editorArgs = process.argv.slice(2).filter((arg) => arg !== "--watch");
+let editor: ChildProcess | undefined;
+let reopenTimer: NodeJS.Timeout | undefined;
+const buildErrors = new Map<string, Message[]>();
+async function closeEditor(): Promise<void> {
+  const running = editor;
+  editor = undefined;
+  if (!running || running.exitCode !== null || running.signalCode !== null) return;
+  const exited = new Promise((resolve) => running.once("exit", resolve));
+  running.kill("SIGTERM");
+  await exited;
+}
+// After the first full build, each rebuild reopens the editor; a burst of them reopens it once.
+let built = false;
+function reopenEditor(): void {
+  clearTimeout(reopenTimer);
+  reopenTimer = setTimeout(async () => {
+    await closeEditor();
+    const errors = [...buildErrors.values()].flat();
+    if (errors.length) {
+      console.error((await formatMessages(errors, { kind: "error", color: true })).join(""));
+      console.error("Fix the error and save to open the editor again. Ctrl+C stops.");
+      return;
+    }
+    const child = spawn(process.execPath, ["dist/cli.js", ...editorArgs], { stdio: "inherit" });
+    editor = child;
+    // Quitting the editor ends npm run dev.
+    child.once("exit", (code) => {
+      if (editor === child) process.exit(code ?? 0);
+    });
+  }, 100);
+}
+const reopen: Plugin = {
+  name: "reopen-editor",
+  setup(build) {
+    build.onEnd((result) => {
+      buildErrors.set(build.initialOptions.entryPoints?.toString() ?? "", result.errors);
+      if (built) reopenEditor();
+    });
+  },
+};
 
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist/web", { recursive: true });
@@ -87,9 +140,10 @@ const page: BuildOptions = {
   minify: true,
   conditions: ["production"],
   define: { "process.env.NODE_ENV": '"production"' },
-  plugins: [patchExcalidraw],
+  plugins: watch ? [patchExcalidraw, reopen] : [patchExcalidraw],
   metafile: true,
-  logLevel: watch ? "info" : "warning",
+  // While the editor runs in this terminal, build messages would draw over it.
+  logLevel: watch ? "silent" : "warning",
 };
 
 const cli: BuildOptions = {
@@ -102,7 +156,8 @@ const cli: BuildOptions = {
   external: ["jsdom", "@napi-rs/canvas"],
   banner: { js: "#!/usr/bin/env node" },
   metafile: true,
-  logLevel: watch ? "info" : "warning",
+  plugins: watch ? [reopen] : [],
+  logLevel: watch ? "silent" : "warning",
 };
 
 const metafiles: Metafile[] = [];
@@ -119,4 +174,7 @@ for (const options of [page, cli]) {
 }
 chmodSync("dist/cli.js", 0o755);
 writeFileSync("dist/THIRD_PARTY_LICENSES", thirdPartyLicenses(metafiles, "dist/web/fonts"));
-if (watch) console.log("Watching src/ and web/. Press Ctrl+C to stop.");
+if (watch) {
+  built = true;
+  reopenEditor();
+}
