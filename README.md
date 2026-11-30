@@ -2,18 +2,22 @@
 
 Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) terminal, with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
 
-excalidraw-tui is not affiliated with or endorsed by Excalidraw.
+![excalidraw-tui running in kitty](docs/screenshot.png)
 
-![How the terminal, the CLI, and the editor fit together](docs/diagrams/architecture.png)
+excalidraw-tui is not affiliated with or endorsed by Excalidraw.
 
 ## Why
 
-You could open excalidraw.com, run it on localhost, or squint at it through a terminal browser like [Carbonyl](https://github.com/fathyb/carbonyl). But the real Excalidraw in your terminal with no browser at all is so cool. Also, it runs smoothly, updates at over 100 fps, and opens in about a second. So here it is.
+You could open excalidraw.com or run it on localhost in a browser. If you really want to open it in the terminal, a tool like [terminal-browser](https://github.com/zenbu-labs/terminal-browser) can run Chromium in the terminal and already shows Excalidraw sharp and responsive.
+
+However, if you just want Excalidraw itself in the terminal or find something cool to draw in the terminal, I think you've come to the right place. It can create or open an Excalidraw file and runs very smoothly (30 fps by default, can up to 80+ fps with no limit on a MacBook Air M4)! Also, it works independently without Chromium and takes about half the memory of terminal-browser, with affordable CPU usage ([benchmarks](docs/benchmarks.md#compared-with-excalidraw-in-terminal-browser)).
 
 ## Requirements
 
-- kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol, also inside tmux 3.3 or later
+- kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol; it is also compatible with tmux 3.3 or later
 - Node.js 24 or later, or Bun 1.4.4 or later
+
+excalidraw-tui has only been tried on macOS so far, not on Windows or Linux. If you run into any problems, welcome to [report them](https://github.com/moon-jam/excalidraw-tui/issues) or [contribute](#contributing) a PR.
 
 ## Install
 
@@ -24,74 +28,98 @@ npm install -g @moon-jam/excalidraw-tui
 excalidraw-tui drawing.excalidraw
 ```
 
-With [Bun](https://bun.sh), which is as fast and takes less CPU: while you drag, Bun uses 99% of a CPU core where Node uses 130%, and memory averages about 500 MB on both ([benchmarks](docs/benchmarks.md)):
+With [Bun](https://bun.sh), which takes less CPU than Node with about the same memory ([benchmarks](docs/benchmarks.md#results)):
 
 ```bash
 bunx --bun @moon-jam/excalidraw-tui drawing.excalidraw
 ```
 
-`--bun` makes Bun run it instead of Node. The package comes built, with a prebuilt `@napi-rs/canvas` binary for your platform (about 30 MB on macOS, 37 MB on Linux), and on macOS koffi's 1.2 MB native module, which hands frames to kitty in shared memory. To work on excalidraw-tui itself, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds, then run `node dist/cli.js drawing.excalidraw`.
+`--bun` makes Bun run it instead of Node. To type only `excalidraw-tui`, add `alias excalidraw-tui='bunx --bun @moon-jam/excalidraw-tui'` to your shell's startup file, such as `~/.zshrc`.
 
 ## Usage
 
-Ctrl+S (or Cmd+S) saves, and creates the file on the first save. Ctrl+Q quits. With unsaved changes, press Ctrl+Q twice. Everything else works as on excalidraw.com. You can also copy and paste between the two. Press `?` to see every shortcut.
+Run `excalidraw-tui` or `excalidraw-tui <your-filename>` to start a new drawing or open one. Press Ctrl+S (or Cmd+S) to save, which creates the file if it doesn't exist. Press Ctrl+Q to quit, if existing unsaved changes, press Ctrl+Q twice to quit without saving. Everything else works as on excalidraw.com. You can also copy and paste between the two. Press `?` to see every shortcut.
 
-| Option      | Meaning                                                                        |
-| ----------- | ------------------------------------------------------------------------------ |
-| `--scale N` | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere |
+| Option        | Meaning                                                                        |
+| ------------- | ------------------------------------------------------------------------------ |
+| `--scale N`   | Terminal pixels per CSS pixel. Defaults to 2 on retina screens and 1 elsewhere |
+| `--max-fps N` | Frames a second at most: 30 unless set, 0 for no cap                           |
 
-Export a drawing to PNG without opening the editor. Export runs Excalidraw's own export and writes the same bytes each time:
+excalidraw-tui draws at most 30 fps by default, which is smooth enough for drawing. For smoother motion, you can raise it to 60 or higher, though it uses more CPU while dragging (see the [benchmarks](docs/benchmarks.md#frame-rate-caps) for how the frame rate affects CPU usage on my MacBook Air M4). Incidentally, the maximum fps doesn't slow down the first move after a pause; it is always quick, as the benchmarks show.
+
+To set an option once, run `excalidraw-tui config maxFps 60`; `excalidraw-tui config` lists what is set, and `excalidraw-tui config maxFps default` goes back to the default. The settings live in `~/.config/excalidraw-tui/config.json`, or under `$XDG_CONFIG_HOME` when it is set. Options on the command line win.
+
+To export a drawing as a PNG, run the `export` command:
 
 ```bash
 excalidraw-tui export drawing.excalidraw --out drawing.png --scale 2
 ```
 
-## Limitations and known issues
+## Roadmap
 
 Not there yet, and may come later:
 
-- Inserting or pasting images. A drawing's images do show.
-- The library, the command palette, and search.
-- The main menu. Until then, the theme follows the terminal's background color, and a drawing's background color cannot be changed.
-- The "More tools" menu.
-- Turning a pasted Mermaid definition into shapes; for now it goes in as text. Excalidraw lays the diagram out in a browser, which jsdom cannot do, so this needs a conversion step of its own. Until then, convert it with Mermaid to Excalidraw in excalidraw.com's More tools menu and paste the shapes here.
+- Adding images to a drawing, by inserting or pasting them.
+- Maybe a Vim mode, not yet worked out: for example, typing commands after `:`, and Vim's keys while editing text.
+- An AI agent that helps draw the diagram.
+- Turning a pasted Mermaid definition into shapes. Until then, it goes in as text; convert it with Mermaid to Excalidraw in excalidraw.com's More tools menu and paste the shapes here.
+- The library.
+- The command palette.
+- The main menu:
+  - Opening another drawing.
+  - Exporting images. Until then, run the `export` command.
+  - Finding text on the canvas.
+  - Resetting the canvas.
+  - Switching the theme. Until then, it follows the terminal's background color.
+  - Changing the canvas background color.
+- The "More tools" menu:
+  - The frame tool.
+  - The laser pointer.
+  - Mermaid to Excalidraw.
+
+## Limitations
 
 Probably not coming:
 
 - Pinch-to-zoom on a trackpad: macOS does not pass pinch gestures to programs in a terminal. Zoom with Ctrl and the wheel, or with the zoom buttons.
-- Embedded web pages, live collaboration, and text to diagram: they need a browser or the network, and excalidraw-tui uses neither.
+- Embedded web pages: they need a browser.
+- Live collaboration: it needs the network, and excalidraw-tui does not connect to it.
+- Text to diagram, Excalidraw's AI that draws a diagram from a description: it needs the network too.
 
-Inside tmux, which works from tmux 3.3 when tmux runs in kitty on the same machine:
+### Inside tmux
+
+tmux works from 3.3, when it runs in kitty on the same machine:
 
 - excalidraw-tui turns on tmux's `allow-passthrough` option for its own pane while it runs, so kitty's images get through, and sets it back on exit. It changes no other tmux setting.
 - tmux reports the mouse in cells, not pixels, so a click lands on the center of the cell under the pointer.
-- tmux passes keys on without their releases. Holding Space to pan does not work, so pan with the hand tool or the wheel; Ctrl+Shift+Z comes through as Ctrl+Z; and with an input method on, the keys it takes for itself, such as tool keys, do nothing. On macOS, Cmd shortcuts work.
-
-Known issue:
-
-- With an input method such as Zhuyin on, the input method also takes the keys you press for tools and shortcuts, so kitty sends excalidraw-tui only their release; excalidraw-tui acts on the release, so the tool or shortcut still works. The key may stay in the input method's composition, which kitty shows at the cursor, until you clear it with Escape or Backspace: the input method runs in the system, where excalidraw-tui cannot reach it.
-
-## Security
-
-A .excalidraw file is data, and excalidraw-tui treats one from someone else that way:
-
-- Nothing in a drawing runs as code. Excalidraw's own code runs in jsdom, which here never runs code that comes from a page: no `<script>` tags, no inline event handlers such as `onerror`, and no `javascript:` links. Excalidraw keeps a drawing's text as text, and excalidraw-tui starts no other program.
-- Nothing leaves the machine. jsdom loads no URL, and excalidraw-tui blocks the network APIs it has. Embedded web pages are not loaded and links do not open.
-- Images come only from the drawing itself. An image that names a file path or URL instead of embedding its data is shown as a placeholder, so a drawing cannot read a picture from your disk into an export.
-- Text from a drawing or a file name cannot send the terminal escape sequences: the status line and error messages print control characters as `\x1b` and the like.
-- The frames for kitty go to shared memory objects only you can open, or to a temporary directory only you can enter, and saving writes a new file next to the drawing before replacing it, refusing a symlink planted at that name.
-
-A huge or deeply nested drawing can still make excalidraw-tui slow or run out of memory, as it can in a browser.
+- Holding Space to pan does not work, since tmux passes keys on without their releases. Pan with the hand tool or the wheel.
+- Ctrl+Shift+Z comes through as Ctrl+Z. On macOS, Cmd shortcuts work.
 
 ## How it works
 
-excalidraw-tui first ran Excalidraw in headless Chrome and showed screenshots of it, the quickest way to get the real editor with its exact drawing. That needed Chrome installed, and every frame went through a full-size screenshot, which was slow on retina screens. It now runs the same Excalidraw bundle in jsdom and draws with Skia, the graphics library Chrome uses, so nothing extra is installed, frames come straight from the canvases, and only the changed part of each frame goes to kitty.
+![How the terminal, the CLI, and the editor fit together](docs/diagrams/architecture.png)
 
-[docs/architecture.md](docs/architecture.md) follows a key press through the terminal, the CLI, and Excalidraw running in a jsdom window, and back as a frame. [docs/parity.md](docs/parity.md) records the pixel-by-pixel comparison with Chrome made before excalidraw-tui stopped using a browser.
+When you press a key or move the mouse, kitty sends it to `InputParser`, and `Editor` hands it to Excalidraw as the DOM events a browser would send. Excalidraw draws the drawing on its canvases, and `Overlay` draws its toolbar, panels, and menus, which are HTML that jsdom cannot draw. `Editor` reads both as pixels, and `Terminal` sends kitty the parts that changed as two images, the controls over the drawing.
+
+excalidraw-tui runs the Excalidraw bundle in jsdom and draws with Skia, the graphics library Chrome uses, so nothing extra is installed. It doesn't run Excalidraw in headless Chrome because that needs Chrome installed, and every frame would be a full-size screenshot, which is slow on retina screens.
+
+[docs/architecture.md](docs/architecture.md) explains each step in detail, along with the optimizations that keep it smooth and what else was tried.
+
+## Security
+
+You can safely open a .excalidraw file from someone else.
+
+- Nothing in a drawing runs as code. excalidraw-tui runs Excalidraw in jsdom with its `runScripts` option set to `"outside-only"`, so only the Excalidraw code excalidraw-tui loads itself runs: a `<script>` tag, an inline event handler such as `onerror`, or a `javascript:` link in the page does not. Excalidraw also shows a drawing's text as text, so a drawing cannot put any of these into the page. excalidraw-tui starts no other program.
+- Nothing leaves the machine. jsdom loads no URL, and excalidraw-tui blocks the network APIs it has. Embedded web pages are not loaded and links do not open.
+- Images come only from the drawing itself. An image that names a file path or URL instead of embedding its data is shown as a placeholder, so a drawing cannot read a picture from your disk into an export.
+- Text from a drawing or a file name cannot send the terminal escape sequences: the status line and error messages print control characters as `\x1b` and the like.
+- Frames for kitty go to shared memory, or to a temporary directory when kitty cannot read shared memory, and only you can open either. Saving writes a new file beside the drawing, then renames it over the drawing; it refuses a symlink already at the new file's name, so it cannot be tricked into overwriting another file.
+
+A huge or deeply nested drawing can still make excalidraw-tui slow or run out of memory, as it can in a browser.
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commit messages, pull requests, and the checks. Run `scripts/check.sh main` before opening a pull request; it runs the same checks as CI.
+To work on excalidraw-tui, clone the repository and run `npm ci`, which installs the exact versions in `package-lock.json` and builds. Then `npm run dev drawing.excalidraw` opens the editor and reopens it each time you save a source file, which clears what you drew and did not save. [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commit messages, pull requests, and the checks. Run `scripts/check.sh main` before opening a pull request; it runs the same checks as CI.
 
 Coding agents read the skills in `.claude/skills/`: `excalidraw-tui-conventions` for repository rules, `excalidraw-tui-contribute` for pull requests, and `excalidraw-tui-review` for reviews.
 
