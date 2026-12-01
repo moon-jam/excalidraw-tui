@@ -97,6 +97,11 @@ tmux works from 3.3, when it runs in kitty on the same machine:
 - tmux reports the mouse in cells, not pixels, so a click lands on the center of the cell under the pointer.
 - Holding Space to pan does not work, since tmux passes keys on without their releases. Pan with the hand tool or the wheel.
 - Ctrl+Shift+Z comes through as Ctrl+Z. On macOS, Cmd shortcuts work.
+- In tmux 3.8 and later, Alt (Option) and drag is seen as moving the tmux pane, so duplicating shapes does not work as expected in excalidraw-tui. To pass it on and keep moving panes everywhere else, you can add this to `~/.tmux.conf`:
+
+  ```tmux
+  bind -n M-MouseDrag1Pane if -F "#{mouse_any_flag}" { send -M } { move-pane -M }
+  ```
 
 ## How it works
 
