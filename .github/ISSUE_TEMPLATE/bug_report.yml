@@ -1,0 +1,26 @@
+name: Bug report
+description: Something in excalidraw-tui does not work as it should
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Terminal and operating system
+      placeholder: kitty 0.50.0 on macOS 26, inside tmux 3.5
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: excalidraw-tui version
+      description: "`npm ls -g @moon-jam/excalidraw-tui` prints it."
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Output of excalidraw-tui doctor
+      description: Run `excalidraw-tui doctor` in the same terminal and paste what it prints.
+      render: text
