@@ -18,7 +18,7 @@ But if you just want Excalidraw itself in the terminal or find something cool to
 ## Requirements
 
 - kitty or Ghostty; it is also compatible with tmux 3.3 or later
-- Node.js 24 or later, or Bun 1.4.4 or later
+- Node.js 24 or later, or Bun 1.4.4 or later. Node.js 22 also works, but it takes more CPU when you drag, because its V8 does not have an option that excalidraw-tui uses to run garbage collection less often.
 
 It works best in kitty and Ghostty. Other terminals that support the kitty graphics protocol can run it too, but not as well:
 

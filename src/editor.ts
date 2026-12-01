@@ -10,6 +10,10 @@ import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import type { Scene } from "./scene.ts";
 import { Overlay } from "./ui.ts";
 
+// Node 22's V8 lacks the flag that counts frame buffers in its heap limit, so there a drag takes
+// more CPU; see "Memory" in docs/architecture.md.
+export const countsFrameMemory = Number(process.versions.node.split(".")[0]) >= 24;
+
 // Size of the editor page in CSS pixels. scale is terminal pixels per CSS pixel, which mouse
 // positions are divided by, and the device pixel ratio, so frames come out at width * scale by
 // height * scale, matching the terminal's pixels; frameScale, where set, is the device pixel
@@ -898,7 +902,7 @@ async function openPage(options: EditorOptions): Promise<Page> {
   // default V8 runs a full garbage collection after every 64 MB of such memory, which here
   // means every few frames, and marking Excalidraw's heap took more CPU than drawing.
   // Counting that memory in V8's global heap limit halved the CPU time of a drag.
-  setFlagsFromString("--external-memory-accounted-in-global-limit");
+  if (countsFrameMemory) setFlagsFromString("--external-memory-accounted-in-global-limit");
   // Draw text with the system's own font renderer, as Chrome does (CoreText on macOS), rather
   // than the same FreeType pixels on every system. Compared with Chrome, the share of canvas
   // pixels that differ in a text drawing dropped from 1.2% to 0.09%; see docs/parity.md.

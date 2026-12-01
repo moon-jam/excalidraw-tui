@@ -7,7 +7,7 @@ import { Interrupted, run } from "./app.ts";
 import { cacheDir } from "./cache.ts";
 import { checked, configCommand, configFile, DEFAULT_MAX_FPS, readConfig } from "./config.ts";
 import { doctor } from "./doctor.ts";
-import { Editor } from "./editor.ts";
+import { countsFrameMemory, Editor } from "./editor.ts";
 import { printable } from "./kitty.ts";
 import { readScene } from "./scene.ts";
 
@@ -90,6 +90,11 @@ async function main(argv: string[]): Promise<void> {
   if (positionals.length > 1) throw new Error(USAGE);
   // The config is for the editor: export's --scale is the PNG's.
   const config = readConfig();
+  if (!countsFrameMemory) {
+    console.error(
+      `Node.js ${process.versions.node} takes more CPU when you drag, because its V8 does not have an option that excalidraw-tui uses to run garbage collection less often. Update to Node.js 24 or later, or run it with Bun, to avoid this.`,
+    );
+  }
   await run(file, {
     webDir,
     scale: scale ?? config.scale,

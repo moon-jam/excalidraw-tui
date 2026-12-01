@@ -99,7 +99,7 @@ At a retina view of 2394x1560 pixels on an M4, the CLI holds about 200 MB while 
 
 What was tried, measured over 300 drag moves:
 
-- Without `--external-memory-accounted-in-global-limit`, the peak drops by about 180 MB, and a drag takes twice the CPU.
+- Without `--external-memory-accounted-in-global-limit`, the peak drops by about 180 MB, and a drag takes twice the CPU. Node 22's V8 does not have the flag, so there excalidraw-tui leaves it off and says so before the editor opens.
 - A minor collection after every frame drops the peak by about 190 MB, and a drag takes about 70% more CPU. Every 10 frames makes no difference, because the canvases outlive a minor collection.
 - Reading back the drawing once instead of on every frame lowered the peak by about 60 MB, within the noise. `canvas.data()` copies as `getImageData()` does, so there is no buffer to reuse.
 - Shrinking a replaced canvas to 0x0 or 1x1 frees nothing: @napi-rs/canvas keeps its pixels until the canvas is collected. Memory freed by a collection is reused by later canvases rather than returned, so the footprint is a high-water mark and only fewer canvases alive at once lowers it.
