@@ -196,7 +196,8 @@ describe("inside tmux", () => {
     // 23 rows of 80 cells, each row starting with its row number as a diacritic.
     const text = written.join("");
     expect(text.split("\u{10EEEE}")).toHaveLength(80 * 23 + 1);
-    expect(text).toContain("\x1b[2;1H\u{10EEEE}\u{030D}\u{10EEEE}");
+    // Every cell names its row and column, so a row tmux redraws from the middle still shows.
+    expect(text).toContain("\x1b[2;1H\u{10EEEE}\u{030D}\u{0305}\u{10EEEE}\u{030D}\u{030D}");
     terminal.leave();
   });
 

@@ -88,7 +88,7 @@ export function placeOver(id: number, parent: number, columns: number, rows: num
 }
 
 const PLACEHOLDER = "\u{10EEEE}";
-const ROW_DIACRITICS = (
+const DIACRITICS = (
   "0305 030D 030E 0310 0312 033D 033E 033F 0346 034A 034B 034C 0350 0351 0352 0357 035B 0363 0364 " +
   "0365 0366 0367 0368 0369 036A 036B 036C 036D 036E 036F 0483 0484 0485 0486 0487 0592 0593 0594 " +
   "0595 0597 0598 0599 059C 059D 059E 059F 05A0 05A1 05A8 05A9 05AB 05AC 05AF 05C4 0610 0611 0612 " +
@@ -109,14 +109,16 @@ const ROW_DIACRITICS = (
   .split(" ")
   .map((hex) => String.fromCodePoint(Number.parseInt(hex, 16)));
 
-// Each cell is U+10EEEE in a 256-color foreground that names the image. The first cell of a row
-// carries the row number as a diacritic from kitty's rowcolumn-diacritics.txt, and the cells
-// after it count on from there.
+// Each cell is U+10EEEE in a 256-color foreground that names the image, with its row and column
+// as diacritics from kitty's rowcolumn-diacritics.txt. kitty could count a bare cell on from the
+// one before, but tmux redraws part of a row, such as the right of a floating pane, from the middle.
 export function placeholders(id: number, columns: number, rows: number): string {
   let text = `${ESC}[38;5;${id}m`;
-  for (let row = 0; row < Math.min(rows, ROW_DIACRITICS.length); row++) {
-    text +=
-      moveTo(row + 1, 1) + PLACEHOLDER + ROW_DIACRITICS[row] + PLACEHOLDER.repeat(columns - 1);
+  for (let row = 0; row < Math.min(rows, DIACRITICS.length); row++) {
+    text += moveTo(row + 1, 1);
+    for (let column = 0; column < Math.min(columns, DIACRITICS.length); column++) {
+      text += PLACEHOLDER + DIACRITICS[row] + DIACRITICS[column];
+    }
   }
   return `${text}${ESC}[39m`;
 }
