@@ -193,7 +193,12 @@ describe("inside tmux", () => {
 
   it("finds kitty by the probe it removed and wraps kitty's sequences in passthrough", async () => {
     const { terminal, written, capabilities } = await started();
-    expect(capabilities).toMatchObject({ graphics: true, cell: { width: 8, height: 20 } });
+    expect(capabilities).toMatchObject({
+      graphics: true,
+      cell: { width: 8, height: 20 },
+      pixelMouse: false,
+      kittyKeyboard: false,
+    });
     terminal.pointerAs("crosshair");
     terminal.copy("hi");
     expect(written.join("")).toContain("\x1bPtmux;\x1b\x1b]22;>crosshair\x1b\x1b\\\x1b\\");

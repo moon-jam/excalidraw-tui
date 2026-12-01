@@ -32,7 +32,7 @@ export function viewportFor(
 
 // tmux drops kitty's sequences unless its allow-passthrough option is on. Turn it on for this
 // pane alone, and give the pane back its own setting on exit.
-function allowPassthrough(): () => void {
+export function allowPassthrough(): () => void {
   const pane = process.env.TMUX_PANE;
   if (!process.env.TMUX || !pane) return () => {};
   const tmux = (...args: string[]) =>
@@ -52,7 +52,13 @@ function allowPassthrough(): () => void {
   }
 }
 
-const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+export function noImages(): string {
+  return process.env.TMUX
+    ? "kitty did not read an image through tmux. Run tmux 3.3 or later in kitty on this machine."
+    : "This terminal does not show images from this machine. Run excalidraw-tui in kitty.";
+}
+
+export const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export class Interrupted extends Error {
   signal: NodeJS.Signals;
@@ -80,13 +86,7 @@ export async function run(file: string | undefined, options: AppOptions): Promis
   try {
     terminal.enter();
     const capabilities = await Promise.race([terminal.query(), aborted]);
-    if (!capabilities.graphics) {
-      throw new Error(
-        process.env.TMUX
-          ? "kitty did not read an image through tmux. Run tmux 3.3 or later in kitty on this machine."
-          : "This terminal does not show images from this machine. Run excalidraw-tui in kitty.",
-      );
-    }
+    if (!capabilities.graphics) throw new Error(noImages());
     opening = Editor.open({
       scene,
       viewport: viewportFor(capabilities, terminal.rows, options.scale),

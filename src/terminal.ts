@@ -36,6 +36,10 @@ export type Capabilities = {
   backgroundLuminance?: number;
   // Whether frames may overwrite part of an image, so only what changed is sent.
   frameEdits: boolean;
+  // Mouse positions in pixels (1016), or else in cells, each read as the pixel at its center.
+  pixelMouse: boolean;
+  // Keys in kitty keyboard mode, or else in the legacy encoding, which has no releases.
+  kittyKeyboard: boolean;
 };
 
 export class Terminal {
@@ -150,20 +154,23 @@ export class Terminal {
         memory !== undefined && (replied(SHARED_MEMORY_PROBE) || !this.shm?.unlink(memory)),
       // tmux keeps kitty's answers to itself, and runs in kitty or Ghostty, which both edit.
       frameEdits: this.tmux || replied(EDIT_PROBE),
+      pixelMouse: true,
+      kittyKeyboard: false,
     };
     rmSync(file, { force: true });
     if (memory) this.shm?.unlink(memory);
-    let pixelMouse = true;
-    this.parser.legacy = true;
     for (const report of this.reports) {
-      if (report.type === "keyboard") this.parser.legacy = false;
-      if (report.type === "mode" && report.mode === 1016) pixelMouse = report.value !== 0;
+      if (report.type === "keyboard") capabilities.kittyKeyboard = true;
+      if (report.type === "mode" && report.mode === 1016) {
+        capabilities.pixelMouse = report.value !== 0;
+      }
       if (report.type === "textArea") capabilities.textArea = report;
       if (report.type === "cell") capabilities.cell = report;
       if (report.type === "background") capabilities.backgroundLuminance = report.luminance;
     }
     this.shmReadable = capabilities.sharedMemory === true;
-    this.parser.cell = pixelMouse ? undefined : capabilities.cell;
+    this.parser.legacy = !capabilities.kittyKeyboard;
+    this.parser.cell = capabilities.pixelMouse ? undefined : capabilities.cell;
     return capabilities;
   }
 
