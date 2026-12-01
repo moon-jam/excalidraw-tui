@@ -8,8 +8,9 @@
 #
 # macOS, kitty, and terminal-browser on PATH. Run `npm run build` first, then
 # `python3 scripts/bench-terminal.py`. It opens its own kitty window, runs the cases there in
-# turn, and prints medians with ranges; `--rounds N` and `--cases a,b` narrow it.
-import argparse, fcntl, functools, http.server, json, os, pty, re, select, shutil, signal
+# turn, and prints medians with ranges; `--rounds N` and `--cases a,b` narrow it, and
+# `--terminal ghostty`, `wezterm`, or `iterm` runs them in that terminal instead.
+import argparse, fcntl, functools, http.server, json, os, pty, re, select, shlex, shutil, signal
 import statistics, struct, subprocess, sys, tempfile, termios, threading, time, tty
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -307,6 +308,8 @@ def inside(args):
     finally:
         termios.tcsetattr(0, termios.TCSADRAIN, saved)
         shutil.rmtree(work, ignore_errors=True)
+        # Ghostty and iTerm2 keep running after the window closes, so the caller waits for this.
+        open(args.results + ".done", "w").close()
 
 
 def report(path):
@@ -335,8 +338,37 @@ def report(path):
             print(f"  {'peak footprint by process, last run, MB':40} {rs[-1]['memory_by_process']}")
 
 
+def launch(terminal, inner, work, done):
+    # A window of the terminal's own, run as the user runs it.
+    if terminal == "kitty":
+        # A remote control socket, so terminal-browser can ask kitty about the window.
+        subprocess.run(
+            ["kitty", "--title", "bench-terminal", "-o", "confirm_os_window_close=0", "-o", "allow_remote_control=socket-only",
+             "-o", "macos_quit_when_last_window_closed=yes", "--listen-on", f"unix:{work}/kitty.sock", *inner],
+            check=True,
+        )
+        return
+    if terminal == "wezterm":
+        subprocess.run(["wezterm", "start", "--always-new-process", "--", *inner], check=True)
+        return
+    # Ghostty and iTerm2 start the command without the shell's PATH, where node is.
+    inner = ["/usr/bin/env", f"PATH={os.environ['PATH']}", *inner]
+    if terminal == "ghostty":
+        window = subprocess.Popen(["/Applications/Ghostty.app/Contents/MacOS/ghostty", "-e", *inner])
+    else:
+        command = " ".join(shlex.quote(part) for part in inner)
+        script = f'tell application "iTerm" to create window with default profile command {json.dumps(command)}'
+        subprocess.run(["osascript", "-e", script], check=True, capture_output=True)
+        window = None
+    while not os.path.exists(done):
+        time.sleep(1)
+    if window:
+        window.terminate()
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--terminal", choices=["kitty", "ghostty", "wezterm", "iterm"], default="kitty")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--cases", default="tui,tui-60,tui-nocap,tui-bun,tb-excalidraw.com,tb-localhost")
     parser.add_argument("--results", help=argparse.SUPPRESS)
@@ -345,13 +377,9 @@ def main():
         return inside(args)
     work = tempfile.mkdtemp(prefix="bench-terminal-")
     results = os.path.join(work, "results.jsonl")
-    # A window of its own, with a remote control socket so terminal-browser can ask kitty about it.
-    subprocess.run(
-        ["kitty", "--title", "bench-terminal", "-o", "confirm_os_window_close=0", "-o", "allow_remote_control=socket-only", "-o", "macos_quit_when_last_window_closed=yes",
-         "--listen-on", f"unix:{work}/kitty.sock", sys.executable, os.path.abspath(__file__),
-         "--rounds", str(args.rounds), "--cases", args.cases, "--results", results],
-        check=True,
-    )
+    inner = [sys.executable, os.path.abspath(__file__), "--rounds", str(args.rounds), "--cases", args.cases, "--results", results]
+    launch(args.terminal, inner, work, results + ".done")
+    print("terminal", args.terminal)
     report(results)
     shutil.rmtree(work, ignore_errors=True)
 

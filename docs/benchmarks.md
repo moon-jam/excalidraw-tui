@@ -51,6 +51,8 @@ python3 scripts/bench-terminal.py
 python3 scripts/bench-terminal.py --cases tui,tui-60,tui-nocap
 ```
 
+`--terminal ghostty`, `wezterm`, or `iterm` runs the cases in that terminal instead of kitty. It times what excalidraw-tui sends, not how long the terminal takes to show it.
+
 Five rounds on an Apple M4 with macOS 26.5.1, in a kitty 0.50.0 window of 2820x1710 pixels, at a load average of 3.0 to 3.3, except 7.5 at the start of the first round. Each cell is the median, with the range in parentheses:
 
 |                                       | excalidraw-tui, no cap | terminal-browser, excalidraw.com | terminal-browser, localhost |
