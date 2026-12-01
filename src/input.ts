@@ -35,7 +35,9 @@ export type Report =
   | { type: "mode"; mode: number; value: number }
   // The answer to the kitty keyboard query.
   | { type: "keyboard" }
-  | { type: "deviceAttributes" };
+  | { type: "deviceAttributes" }
+  // The answer to a status query (DSR 5), once the terminal has read all that came before it.
+  | { type: "status" };
 
 const ESC = "\x1b";
 const NO_MODS: Mods = { shift: false, alt: false, ctrl: false, meta: false };
@@ -202,6 +204,7 @@ function parseCsi(
     return undefined;
   }
   if (final === "c" && params.startsWith("?")) return report({ type: "deviceAttributes" });
+  if (final === "n" && params === "0") return report({ type: "status" });
   const letter = LETTER_KEYS[final];
   if (letter) return keyEvent(letter, params.split(";")[1], "", held);
   return undefined;

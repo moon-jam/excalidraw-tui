@@ -45,6 +45,12 @@ export type Capabilities = {
 export class Terminal {
   private parser = new InputParser();
   private reports: Report[] = [];
+  // Where frames go out whole, the next waits for the terminal to read this one, keeping only
+  // the latest of each layer meanwhile: WezTerm took 145 ms to read a whole frame, and frames
+  // sent faster piled up ahead of it, seconds behind the pointer.
+  private paced = false;
+  private reading?: NodeJS.Timeout;
+  private waiting = new Map<Frame["layer"], Frame>();
   private onReport?: () => void;
   private listener?: (event: InputEvent) => void;
   private written = 0;
@@ -106,6 +112,9 @@ export class Terminal {
   }
 
   leave(): void {
+    clearTimeout(this.reading);
+    this.reading = undefined;
+    this.waiting.clear();
     if (!this.active) return;
     this.active = false;
     if (this.pointer !== undefined) this.output.write(this.kitty(pointerShape("<")));
@@ -169,6 +178,7 @@ export class Terminal {
       if (report.type === "background") capabilities.backgroundLuminance = report.luminance;
     }
     this.shmReadable = capabilities.sharedMemory === true;
+    this.paced = !capabilities.frameEdits;
     this.parser.legacy = !capabilities.kittyKeyboard;
     this.parser.cell = capabilities.pixelMouse ? undefined : capabilities.cell;
     return capabilities;
@@ -189,6 +199,30 @@ export class Terminal {
 
   draw(frame: Frame): void {
     if (!this.active) return;
+    if (this.paced && !frame.rect) {
+      if (this.reading) this.waiting.set(frame.layer, frame);
+      else this.paceOut([frame]);
+      return;
+    }
+    this.send(frame);
+  }
+
+  private paceOut(frames: Frame[]): void {
+    for (const frame of frames) this.send(frame);
+    this.output.write("\x1b[5n");
+    // A terminal that never answers still gets the next frame a second later.
+    this.reading = setTimeout(() => this.read(), 1000);
+  }
+
+  private read(): void {
+    clearTimeout(this.reading);
+    this.reading = undefined;
+    const frames = [...this.waiting.values()];
+    this.waiting.clear();
+    if (frames.length && this.active) this.paceOut(frames);
+  }
+
+  private send(frame: Frame): void {
     const id = frame.layer === "scene" ? 1 : 2;
     const pixels = this.store(frame.data);
     const rows = this.rows - 1;
@@ -271,6 +305,7 @@ export class Terminal {
   }
 
   clear(): void {
+    this.waiting.clear();
     if (!this.active) return;
     this.sceneShown = false;
     this.controlsSent = false;
@@ -285,6 +320,7 @@ export class Terminal {
   private handleData = (chunk: string): void => {
     for (const event of this.parser.feed(chunk)) {
       if (event.kind === "report") {
+        if (event.report.type === "status") this.read();
         this.reports.push(event.report);
         this.onReport?.();
       } else {

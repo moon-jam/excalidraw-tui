@@ -114,7 +114,7 @@ describe("shared memory frames", () => {
       const { objects, shm } = memory();
       const { terminal, written, input } = fake({ shm });
       const answer = terminal.query();
-      input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\${sizes}`);
+      input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\\x1b_Gi=33,r=1;OK\x1b\\${sizes}`);
       await answer;
       terminal.draw(frame);
       const first = named(written);
@@ -163,6 +163,45 @@ describe("frame edits", () => {
     const answer = terminal.query();
     input.emit("data", `\x1b_Gi=31;OK\x1b\\${sizes}`);
     expect(await answer).toMatchObject({ frameEdits: false });
+  });
+
+  it("give way to whole frames sent one at a time, as the terminal reads them", async () => {
+    const { terminal, written, input } = fake();
+    const answer = terminal.query();
+    input.emit("data", `\x1b_Gi=31;OK\x1b\\${sizes}`);
+    await answer;
+    const frame = (fill: string) => ({
+      layer: "scene" as const,
+      width: 2,
+      height: 1,
+      data: Buffer.from(fill.repeat(8)),
+    });
+    const sent = () => written.join("").match(/a=T,/g)?.length ?? 0;
+    terminal.draw(frame("a"));
+    expect(sent()).toBe(1);
+    expect(written.join("")).toContain("\x1b[5n");
+    // Frames drawn before the terminal answers wait, and only the latest goes out.
+    terminal.draw(frame("b"));
+    terminal.draw(frame("c"));
+    expect(sent()).toBe(1);
+    input.emit("data", "\x1b[0n");
+    expect(sent()).toBe(2);
+    input.emit("data", "\x1b[0n");
+    expect(sent()).toBe(2);
+    terminal.leave();
+  });
+
+  it("go out as soon as they are drawn where the terminal edits", async () => {
+    const { terminal, written, input } = fake();
+    const answer = terminal.query();
+    input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=33,r=1;OK\x1b\\${sizes}`);
+    await answer;
+    const frame = { layer: "scene" as const, width: 2, height: 1, data: Buffer.from("rgbargba") };
+    terminal.draw(frame);
+    terminal.draw(frame);
+    expect(written.join("").match(/a=T,/g)).toHaveLength(2);
+    expect(written.join("")).not.toContain("\x1b[5n");
+    terminal.leave();
   });
 });
 
