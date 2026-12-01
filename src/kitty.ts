@@ -24,9 +24,13 @@ export function place(
   rgba: { width: number; height: number },
   z = 0,
 ): string {
-  return graphics(
-    `a=T,f=32,s=${rgba.width},v=${rgba.height},t=${pixels.medium},i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
-    base64(pixels.name),
+  // iTerm2 3.7.7 keeps the old image under a new one with the same id, so drop it first.
+  return (
+    graphics(`a=d,d=I,i=${id},q=2`) +
+    graphics(
+      `a=T,f=32,s=${rgba.width},v=${rgba.height},t=${pixels.medium},i=${id},c=${columns},r=${rows},z=${z},q=2,C=1`,
+      base64(pixels.name),
+    )
   );
 }
 

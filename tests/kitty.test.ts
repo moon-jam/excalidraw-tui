@@ -9,9 +9,10 @@ import { edit, passthrough, place, statusLine } from "../src/kitty.ts";
 describe("graphics protocol", () => {
   const file = { medium: "t", name: "/tmp/tty-graphics-protocol-x.rgba" } as const;
 
+  // Each placement first drops the image with the same id, which iTerm2 would keep beneath it.
   it("sends the temporary file path base64 encoded", () => {
     expect(place(2, file, 80, 23, { width: 8, height: 6 })).toBe(
-      `\x1b_Ga=T,f=32,s=8,v=6,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(file.name).toString("base64")}\x1b\\`,
+      `\x1b_Ga=d,d=I,i=2,q=2;\x1b\\\x1b_Ga=T,f=32,s=8,v=6,t=t,i=2,c=80,r=23,z=0,q=2,C=1;${Buffer.from(file.name).toString("base64")}\x1b\\`,
     );
   });
 
@@ -19,7 +20,7 @@ describe("graphics protocol", () => {
     expect(
       place(1, { medium: "s", name: "/excalidraw-1a2b3c4d-7" }, 80, 23, { width: 8, height: 6 }),
     ).toBe(
-      `\x1b_Ga=T,f=32,s=8,v=6,t=s,i=1,c=80,r=23,z=0,q=2,C=1;${Buffer.from("/excalidraw-1a2b3c4d-7").toString("base64")}\x1b\\`,
+      `\x1b_Ga=d,d=I,i=1,q=2;\x1b\\\x1b_Ga=T,f=32,s=8,v=6,t=s,i=1,c=80,r=23,z=0,q=2,C=1;${Buffer.from("/excalidraw-1a2b3c4d-7").toString("base64")}\x1b\\`,
     );
   });
 
