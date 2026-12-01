@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@moon-jam/excalidraw-tui)](https://www.npmjs.com/package/@moon-jam/excalidraw-tui)
 [![License: MIT](https://img.shields.io/github/license/moon-jam/excalidraw-tui)](LICENSE)
 
-Edit Excalidraw drawings inside the [kitty](https://sw.kovidgoyal.net/kitty/) terminal, with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
+Edit Excalidraw drawings inside [kitty](https://sw.kovidgoyal.net/kitty/) or [Ghostty](https://ghostty.org), with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
 
 ![excalidraw-tui running in kitty](docs/screenshot.png)
 
@@ -13,12 +13,20 @@ excalidraw-tui is not affiliated with or endorsed by Excalidraw.
 
 You could open excalidraw.com or run it on localhost in a browser. If you really want to open it in the terminal, a tool like [terminal-browser](https://github.com/zenbu-labs/terminal-browser) can run Chromium in the terminal and already shows Excalidraw sharp and responsive.
 
-However, if you just want Excalidraw itself in the terminal or find something cool to draw in the terminal, I think you've come to the right place. It can create or open an Excalidraw file and runs very smoothly (30 fps by default, can up to 80+ fps with no limit on a MacBook Air M4)! Also, it works independently without Chromium and takes about half the memory of terminal-browser, with affordable CPU usage ([benchmarks](docs/benchmarks.md#compared-with-excalidraw-in-terminal-browser)).
+But if you just want Excalidraw itself in the terminal or find something cool to draw in the terminal, I think you've come to the right place. It can create or open an Excalidraw file and runs very smoothly (30 fps by default, can up to 80+ fps with no limit on a MacBook Air M4)! Also, it works independently without Chromium and takes about half the memory of terminal-browser, with affordable CPU usage ([benchmarks](docs/benchmarks.md#compared-with-excalidraw-in-terminal-browser)).
 
 ## Requirements
 
-- kitty, or another terminal with the kitty graphics protocol and the kitty keyboard protocol; it is also compatible with tmux 3.3 or later
+- kitty or Ghostty; it is also compatible with tmux 3.3 or later
 - Node.js 24 or later, or Bun 1.4.4 or later
+
+It works best in kitty and Ghostty. Other terminals that support the kitty graphics protocol can run it too, but not as well:
+
+- iTerm2 can't update part of an image, so excalidraw-tui redraws the whole window on every change. It is usable, but a bit slower and blurrier, and the mouse pointer doesn't change its shape.
+- WezTerm has the same problem, and it is also slow to show each image, so drawing lags. It is fine for viewing a drawing. You can turn on `enable_kitty_keyboard` in its config to get full keyboard support.
+- VS Code's terminal, Terminal.app, and Alacritty can't show the images, so excalidraw-tui doesn't work there.
+
+Other terminals haven't been tried yet. To see whether yours can run it, run `excalidraw-tui doctor` in it. It asks the terminal what excalidraw-tui needs, draws a few squares, asks what you see, and tells you what works and what excalidraw-tui does instead. Please include its output when you report a problem with a terminal.
 
 excalidraw-tui has only been tried on macOS so far, not on Windows or Linux. If you run into any problems, welcome to [report them](https://github.com/moon-jam/excalidraw-tui/issues) or [contribute](#contributing) a PR.
 
