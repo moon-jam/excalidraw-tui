@@ -5,9 +5,9 @@
 
 Edit Excalidraw drawings inside [kitty](https://sw.kovidgoyal.net/kitty/) or [Ghostty](https://ghostty.org), with the real Excalidraw editor, so its tools and shortcuts work as they do on excalidraw.com. Excalidraw runs inside excalidraw-tui's own Node process, with no browser, and nothing leaves your machine.
 
-![excalidraw-tui running in kitty](docs/screenshot.png)
+![excalidraw-tui running in kitty](docs/demo.webp)
 
-excalidraw-tui is not affiliated with or endorsed by Excalidraw.
+_excalidraw-tui is not affiliated with or endorsed by Excalidraw._
 
 ## Why
 
@@ -32,7 +32,13 @@ excalidraw-tui has only been tried on macOS so far, not on Windows or Linux. If 
 
 ## Install
 
-With npm:
+To try it without installing anything:
+
+```bash
+npx @moon-jam/excalidraw-tui
+```
+
+To install it with npm:
 
 ```bash
 npm install -g @moon-jam/excalidraw-tui
