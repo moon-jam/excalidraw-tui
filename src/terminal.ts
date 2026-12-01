@@ -7,6 +7,7 @@ import { type InputEvent, InputParser, type Report } from "./input.ts";
 import {
   copyToClipboard,
   deleteImages,
+  EDIT_PROBE,
   ENTER,
   edit,
   GRAPHICS_PROBE,
@@ -33,6 +34,8 @@ export type Capabilities = {
   cell?: { width: number; height: number };
   // 0 is black, 1 is white. Undefined when the terminal does not answer OSC 11.
   backgroundLuminance?: number;
+  // Whether frames may overwrite part of an image, so only what changed is sent.
+  frameEdits: boolean;
 };
 
 export class Terminal {
@@ -145,6 +148,8 @@ export class Terminal {
       graphics: replied(GRAPHICS_PROBE) || !existsSync(file),
       sharedMemory:
         memory !== undefined && (replied(SHARED_MEMORY_PROBE) || !this.shm?.unlink(memory)),
+      // tmux keeps kitty's answers to itself, and runs in kitty or Ghostty, which both edit.
+      frameEdits: this.tmux || replied(EDIT_PROBE),
     };
     rmSync(file, { force: true });
     if (memory) this.shm?.unlink(memory);

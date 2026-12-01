@@ -67,7 +67,7 @@ describe("viewport", () => {
   });
 
   it("refuses a terminal that did not report pixel sizes", () => {
-    expect(() => viewportFor({ graphics: true }, 40)).toThrow(/pixels/);
+    expect(() => viewportFor({}, 40)).toThrow(/pixels/);
   });
 });
 

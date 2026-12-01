@@ -22,6 +22,8 @@ type EditorOptions = {
   theme?: "light" | "dark";
   // Frames a second at most; without it, a frame follows every change.
   maxFps?: number;
+  // Send every changed frame whole, for a terminal that cannot overwrite part of an image.
+  wholeFrames?: boolean;
 };
 
 type Layer = "scene" | "controls";
@@ -70,6 +72,7 @@ export class Editor {
   private interval: number;
   private sceneSent = Number.NEGATIVE_INFINITY;
   private sceneTimer?: NodeJS.Timeout;
+  private wholeFrames: boolean;
   private buttons = 0;
   private lastPress: Press = { button: "", x: 0, y: 0, at: 0, count: 0 };
   private overlay: Overlay;
@@ -82,8 +85,9 @@ export class Editor {
   private textPress?: { anchor?: number };
   private pointerAt?: { x: number; y: number };
 
-  private constructor(page: Page, maxFps?: number) {
+  private constructor(page: Page, maxFps?: number, wholeFrames = false) {
     this.interval = maxFps ? 1000 / maxFps : 0;
+    this.wholeFrames = wholeFrames;
     this.window = page.window;
     this.scheduler = page.scheduler;
     this.size = page.size;
@@ -114,7 +118,7 @@ export class Editor {
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    const editor = new Editor(page, options.maxFps);
+    const editor = new Editor(page, options.maxFps, options.wholeFrames);
     await editor.settle();
     page.saveCode();
     return editor;
@@ -278,13 +282,20 @@ export class Editor {
   ): void {
     const last = this.sent[layer];
     this.sent[layer] = { pixels, width, height };
-    if (!last || last.width !== width || last.height !== height) {
+    const whole = () => {
       const data = finish ? finish(Buffer.from(pixels)) : pixels;
       this.frameListener?.({ layer, data, width, height });
+    };
+    if (!last || last.width !== width || last.height !== height) {
+      whole();
       return;
     }
     const rect = changedRect(last.pixels, pixels, width, height);
     if (!rect) return;
+    if (this.wholeFrames) {
+      whole();
+      return;
+    }
     const data = crop(pixels, width, rect);
     this.frameListener?.({ layer, data: finish ? finish(data) : data, width, height, rect });
   }

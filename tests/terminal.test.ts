@@ -147,6 +147,25 @@ describe("shared memory frames", () => {
   });
 });
 
+describe("frame edits", () => {
+  const sizes = "\x1b[4;480;640t\x1b[6;20;8t\x1b[?62;c";
+
+  it("are used when the terminal answers the edit probe, as kitty and Ghostty do", async () => {
+    const { terminal, written, input } = fake();
+    const answer = terminal.query();
+    expect(written.join("")).toContain("a=f,r=1,i=33");
+    input.emit("data", `\x1b_Gi=31;OK\x1b\\\x1b_Gi=33,r=1;OK\x1b\\${sizes}`);
+    expect(await answer).toMatchObject({ frameEdits: true });
+  });
+
+  it("are not used when the terminal says nothing to it, as WezTerm does", async () => {
+    const { terminal, input } = fake();
+    const answer = terminal.query();
+    input.emit("data", `\x1b_Gi=31;OK\x1b\\${sizes}`);
+    expect(await answer).toMatchObject({ frameEdits: false });
+  });
+});
+
 describe("inside tmux", () => {
   // What tmux answers itself for a pane of 80x24 cells of 8x20 pixels. It sends kitty's answers
   // to the graphics probes nowhere, and does not know 1016, SGR mouse coordinates in pixels.

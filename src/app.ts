@@ -12,7 +12,11 @@ type AppOptions = { webDir: string; scale?: number; maxFps?: number };
 const HELP = "Ctrl+S save  Ctrl+Q quit";
 
 // Retina screens report about twice the pixels per cell, so render at scale 2 there.
-export function viewportFor(capabilities: Capabilities, rows: number, scale?: number): Viewport {
+export function viewportFor(
+  capabilities: Pick<Capabilities, "textArea" | "cell">,
+  rows: number,
+  scale?: number,
+): Viewport {
   const { textArea, cell } = capabilities;
   if (!textArea || !cell || !textArea.width || !cell.height) {
     throw new Error("The terminal did not report its size in pixels.");
@@ -90,6 +94,7 @@ export async function run(file: string | undefined, options: AppOptions): Promis
       transparent: true,
       theme: (capabilities.backgroundLuminance ?? 0) < 0.5 ? "dark" : "light",
       maxFps: options.maxFps,
+      wholeFrames: !capabilities.frameEdits,
     });
     const editor = await Promise.race([opening, aborted]);
     editor.onClipboard((text) => terminal.copy(text));

@@ -1031,6 +1031,31 @@ describe("dark frames", () => {
   });
 });
 
+describe("whole frames", () => {
+  it("send each changed drawing whole, for a terminal that cannot edit part of an image", async () => {
+    const view = await Editor.open({
+      scene: null,
+      viewport: { width: 800, height: 500, scale: 1 },
+      webDir: "dist/web",
+      transparent: true,
+      wholeFrames: true,
+    });
+    try {
+      const frames: Frame[] = [];
+      await view.onFrame((frame) => frames.push(frame));
+      for (const event of new InputParser().feed(
+        "\x1b[114u\x1b[114;1:3u\x1b[<0;401;201M\x1b[<32;481;261M\x1b[<0;481;261m",
+      )) {
+        await view.input(event);
+      }
+      expect(frames.length).toBeGreaterThan(2);
+      expect(frames.every((frame) => frame.rect === undefined)).toBe(true);
+    } finally {
+      await view.close();
+    }
+  });
+});
+
 describe("a frame rate cap", () => {
   it("draws a change after a pause at once, at most that many a second, and the last move", async () => {
     const capped = await Editor.open({

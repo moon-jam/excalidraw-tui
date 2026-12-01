@@ -125,6 +125,7 @@ export function placeholders(id: number, columns: number, rows: number): string 
 
 export const GRAPHICS_PROBE = 31;
 export const SHARED_MEMORY_PROBE = 32;
+export const EDIT_PROBE = 33;
 
 // Ask whether the terminal reads a temporary file and, given one, a shared memory object, each
 // holding one pixel, how large the window and a cell are in pixels, its background color,
@@ -145,6 +146,11 @@ export function query(
     `${ESC}[14t`,
     `${ESC}[16t`,
     `${ESC}]11;?${ESC}\\`, // background color, to pick a light or dark editor
+    // Whether the terminal overwrites part of an image (a=f), as kitty and Ghostty do and
+    // WezTerm does not: only the edit answers, since the image's own transmission is quiet.
+    wrap(graphics(`a=t,i=${EDIT_PROBE},s=1,v=1,f=32,t=d,q=1`, "AAAAAA==")),
+    wrap(graphics(`a=f,r=1,i=${EDIT_PROBE},s=1,v=1,f=32,t=d`, "AAAAAA==")),
+    wrap(graphics(`a=d,d=I,i=${EDIT_PROBE},q=2`)),
     `${ESC}[?1016$p`,
     `${ESC}[?u`,
     `${ESC}[c`,
