@@ -20,7 +20,6 @@ const sawAll: Seen = {
   layers: true,
   edits: true,
   click: { x: 500, y: 100, target },
-  pointer: true,
   clipboard: true,
 };
 // A window 24 rows high.
@@ -83,7 +82,7 @@ describe("the doctor's summary", () => {
     expect(summary({ ...kitty, graphics: false }, {}, window).starts).toBe(false);
     const { lines, starts } = summary({ ...kitty, textArea: undefined }, {}, window);
     expect(starts).toBe(false);
-    expect(lines).toContain("  unknown  pointer shapes (OSC 22): not checked");
+    expect(lines).toContain("  unknown  clipboard (OSC 52): not checked");
   });
 });
 
@@ -103,9 +102,9 @@ describe("what the doctor draws and asks", () => {
       columns: 80,
       write: (text: string) => {
         written.push(text);
-        const match = /\[7m (?:(\d)\/5|Paste)/.exec(text);
+        const match = /\[7m (?:(\d)\/4|Press)/.exec(text);
         if (match) {
-          const question = match[1] ? Number(match[1]) : 6;
+          const question = match[1] ? Number(match[1]) : 5;
           setImmediate(() => input.emit("data", reply(question, written.join(""))));
         }
       },
@@ -122,9 +121,9 @@ describe("what the doctor draws and asks", () => {
     const copied = /\]52;c;([A-Za-z0-9+/=]*)/.exec(written)?.[1] ?? "";
     return `\x1b[200~${Buffer.from(copied, "base64").toString()}\x1b[201~`;
   };
-  // y, n, a click on the square, y, y to copy, and a paste of what was copied.
+  // y, n, a click on the square, y to copy, and a paste of what was copied.
   const answers = (question: number, written: string) =>
-    ["\x1b[121u", "\x1b[110u", "\x1b[<0;501;101M", "\x1b[121u", "\x1b[121u", pasteCopied(written)][
+    ["\x1b[121u", "\x1b[110u", "\x1b[<0;501;101M", "\x1b[121u", pasteCopied(written)][
       question - 1
     ] ?? "";
 
@@ -135,7 +134,6 @@ describe("what the doctor draws and asks", () => {
     expect(seen).toEqual({ ...sawAll, edits: false });
     const text = written.join("");
     expect(text).toMatch(/a=f,r=1,f=32,X=1,[^;]*i=2,x=152,y=152,s=152,v=152,/);
-    expect(text).toContain("\x1b]22;>crosshair");
     terminal.leave();
   });
 

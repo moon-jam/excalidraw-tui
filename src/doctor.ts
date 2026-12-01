@@ -5,13 +5,12 @@ import { type InputEvent, isShortcut } from "./input.ts";
 import { type Capabilities, Terminal } from "./terminal.ts";
 
 // What the person saw, for what no reply tells: whether a changed frame replaces the old pixels,
-// whether the controls show over the drawing, where a click lands, whether the pointer changes
-// shape, and whether a copy reaches the clipboard. Undefined when not asked or not answered.
+// whether the controls show over the drawing, where a click lands, and whether a copy reaches
+// the clipboard. Undefined when not asked or not answered.
 export type Seen = {
   layers?: boolean;
   edits?: boolean;
   click?: { x: number; y: number; target: Rect };
-  pointer?: boolean;
   clipboard?: boolean;
 };
 
@@ -93,11 +92,6 @@ export function summary(
       "keyboard: legacy keys, with no releases, so holding Space to pan and input methods do not work",
     );
   }
-  asked(
-    seen.pointer,
-    "pointer shapes (OSC 22)",
-    "pointer shapes (OSC 22): the pointer keeps its shape",
-  );
   asked(
     seen.clipboard,
     "clipboard (OSC 52)",
@@ -198,26 +192,25 @@ export async function look(
   terminal.draw({ layer: "scene", width, height, data: paint(width, height, [[red, RED]]) });
   terminal.draw({ layer: "controls", width, height, data: paint(width, height, [[green, GREEN]]) });
   const ask = (prompt: string) => answer(terminal, `${prompt} y/n`, yesNo, timeoutMs);
-  seen.layers = await ask("1/5 Is a green square in front of a red one?");
+  seen.layers = await ask("1/4 Is a green square in front of a red one?");
   change([], green);
-  seen.edits = await ask("2/5 Did the green square go, leaving the red one whole?");
+  seen.edits = await ask("2/4 Did the green square go, leaving the red one whole?");
   change([[target, BLUE]], target, BLUE);
-  terminal.pointerAs("crosshair");
   const click = await answer(
     terminal,
-    "3/5 Click the blue square.",
+    "3/4 Click the blue square.",
     (event) => (event.kind === "mouse" && event.action === "down" ? event : undefined),
     timeoutMs,
   );
   if (click) seen.click = { x: click.x, y: click.y, target };
-  seen.pointer = await ask("4/5 Was the pointer a crosshair over the window?");
   // Copying replaces what the person copied, so only when they say so.
-  if (!(await ask("5/5 Copy a test line to the clipboard, replacing it?"))) return;
+  if (!(await ask("4/4 Test the clipboard? It replaces what you copied."))) return;
   const token = `excalidraw-tui-${randomBytes(4).toString("hex")}`;
   terminal.copy(token);
+  const paste = process.platform === "darwin" ? "Cmd+V" : "Ctrl+Shift+V";
   const pasted = await answer(
     terminal,
-    "Paste it (Cmd+V or Ctrl+Shift+V), or n if nothing comes.",
+    `Press ${paste} to paste the line just copied, or n if nothing comes.`,
     (event) => (event.kind === "text" ? event.text : yesNo(event) === false ? "" : undefined),
     timeoutMs,
   );
