@@ -30,6 +30,13 @@ export function viewportFor(
   };
 }
 
+// Where frames go out whole, one frame pixel per CSS pixel, which the terminal stretches over
+// the cells: WezTerm read a whole retina frame in 145 ms, and one a quarter the size in 40 ms.
+function editorViewport(capabilities: Capabilities, rows: number, scale?: number): Viewport {
+  const viewport = viewportFor(capabilities, rows, scale);
+  return capabilities.frameEdits ? viewport : { ...viewport, frameScale: 1 };
+}
+
 // tmux drops kitty's sequences unless its allow-passthrough option is on. Turn it on for this
 // pane alone, and give the pane back its own setting on exit.
 export function allowPassthrough(): () => void {
@@ -89,7 +96,7 @@ export async function run(file: string | undefined, options: AppOptions): Promis
     if (!capabilities.graphics) throw new Error(noImages());
     opening = Editor.open({
       scene,
-      viewport: viewportFor(capabilities, terminal.rows, options.scale),
+      viewport: editorViewport(capabilities, terminal.rows, options.scale),
       webDir: options.webDir,
       transparent: true,
       theme: (capabilities.backgroundLuminance ?? 0) < 0.5 ? "dark" : "light",
@@ -224,7 +231,7 @@ async function session(
           capabilities = await terminal.query();
           // The old images and status line were placed for the old size; start from a clean screen.
           terminal.clear();
-          await editor.resize(viewportFor(capabilities, terminal.rows, scale));
+          await editor.resize(editorViewport(capabilities, terminal.rows, scale));
           await show();
         })
         .catch(reject);

@@ -1056,6 +1056,32 @@ describe("whole frames", () => {
   });
 });
 
+describe("a frame scale", () => {
+  it("draws frames at that many pixels per CSS pixel, and reads the mouse by the scale", async () => {
+    const view = await Editor.open({
+      scene: null,
+      viewport: { width: 800, height: 500, scale: 2, frameScale: 1 },
+      webDir: "dist/web",
+      transparent: true,
+    });
+    try {
+      const frames: Frame[] = [];
+      await view.onFrame((frame) => frames.push(frame));
+      // A rectangle from CSS 400,200 to 480,260, in terminal pixels at scale 2.
+      for (const event of new InputParser().feed(
+        "\x1b[114u\x1b[114;1:3u\x1b[<0;801;401M\x1b[<32;961;521M\x1b[<0;961;521m",
+      )) {
+        await view.input(event);
+      }
+      expect(frames.every((frame) => frame.width === 800 && frame.height === 500)).toBe(true);
+      const [box] = JSON.parse(await view.serialize()).elements;
+      expect([box.x, box.y, box.width, box.height]).toEqual([400, 200, 80, 60]);
+    } finally {
+      await view.close();
+    }
+  });
+});
+
 describe("a frame rate cap", () => {
   it("draws a change after a pause at once, at most that many a second, and the last move", async () => {
     const capped = await Editor.open({

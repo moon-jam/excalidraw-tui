@@ -10,9 +10,11 @@ import { countPress, type InputEvent, type Mods, type Press } from "./input.ts";
 import type { Scene } from "./scene.ts";
 import { Overlay } from "./ui.ts";
 
-// Size of the editor page in CSS pixels. scale is the device pixel ratio, so frames come
-// out at width * scale by height * scale, matching the terminal's pixels.
-export type Viewport = { width: number; height: number; scale: number };
+// Size of the editor page in CSS pixels. scale is terminal pixels per CSS pixel, which mouse
+// positions are divided by, and the device pixel ratio, so frames come out at width * scale by
+// height * scale, matching the terminal's pixels; frameScale, where set, is the device pixel
+// ratio instead, for frames the terminal stretches over the same cells.
+export type Viewport = { width: number; height: number; scale: number; frameScale?: number };
 
 type EditorOptions = {
   scene: Scene | null;
@@ -236,7 +238,7 @@ export class Editor {
           this.queueFlush();
         }, wait);
     }
-    const controls = this.overlay.render(this.size.scale);
+    const controls = this.overlay.render(this.size.frameScale ?? this.size.scale);
     if (controls) {
       const { data } = controls
         .getContext("2d")
@@ -601,7 +603,7 @@ export class Editor {
       wrappedIndex(area.value, element.text, at),
     ) as [number, number];
     const lineHeight = element.fontSize * element.lineHeight;
-    const scale = this.size.scale * zoom;
+    const scale = (this.size.frameScale ?? this.size.scale) * zoom;
     context.save();
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.translate(
@@ -1020,7 +1022,7 @@ function stubBrowser(window: DOMWindow, size: Viewport, clipboard: Clipboard): v
   define(window, {
     innerWidth: () => size.width,
     innerHeight: () => size.height,
-    devicePixelRatio: () => size.scale,
+    devicePixelRatio: () => size.frameScale ?? size.scale,
   });
   // Excalidraw picks Cmd or Ctrl for its shortcuts from the platform, as in Chrome.
   const platform = { darwin: "MacIntel", win32: "Win32" }[process.platform as string] ?? "Linux";
