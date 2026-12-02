@@ -1,6 +1,6 @@
 {
   "name": "@moon-jam/excalidraw-tui",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Edit Excalidraw diagrams inside the kitty terminal",
   "license": "MIT",
   "author": "Panda Wu",
