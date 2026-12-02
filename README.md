@@ -28,7 +28,7 @@ It works best in kitty and Ghostty. Other terminals that support the kitty graph
 
 Other terminals haven't been tried yet. To see whether yours can run it, run `excalidraw-tui doctor` in it. It asks the terminal what excalidraw-tui needs, draws a few squares, asks what you see, and tells you what works and what excalidraw-tui does instead. Please include its output when you report a problem with a terminal.
 
-excalidraw-tui has only been tried on macOS so far, not on Windows or Linux. If you run into any problems, welcome to [report them](https://github.com/moon-jam/excalidraw-tui/issues) or [contribute](#contributing) a PR.
+excalidraw-tui has been tried on macOS and on Linux (Fedora), but not on Windows yet. If you run into any problems, welcome to [report them](https://github.com/moon-jam/excalidraw-tui/issues) or [contribute](#contributing) a PR.
 
 ## Install
 
