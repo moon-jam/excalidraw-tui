@@ -133,7 +133,7 @@ describe("what the doctor draws and asks", () => {
     await look(terminal, kitty, seen, { timeoutMs: 1000 });
     expect(seen).toEqual({ ...sawAll, edits: false });
     const text = written.join("");
-    expect(text).toMatch(/a=f,r=1,f=32,X=1,[^;]*i=2,x=152,y=152,s=152,v=152,/);
+    expect(text).toMatch(/a=f,r=1,f=32,X=1,C=1,[^;]*i=2,x=152,y=152,s=152,v=152,/);
     terminal.leave();
   });
 

@@ -35,14 +35,16 @@ export function place(
 }
 
 // Overwrite a rectangle of image id's first frame. X=1 replaces the pixels instead of blending,
-// so transparent pixels clear what was there.
+// so transparent pixels clear what was there. C=1 is there because kitty 0.45 to 0.48 read that
+// mode from C instead of X (kitty issue 10379); other terminals ignore C in a frame edit. It can
+// go once Linux distributions no longer ship those kitty versions.
 export function edit(
   id: number,
   pixels: Pixels,
   rect: { x: number; y: number; width: number; height: number },
 ): string {
   return graphics(
-    `a=f,r=1,f=32,X=1,t=${pixels.medium},i=${id},x=${rect.x},y=${rect.y},s=${rect.width},v=${rect.height},q=2`,
+    `a=f,r=1,f=32,X=1,C=1,t=${pixels.medium},i=${id},x=${rect.x},y=${rect.y},s=${rect.width},v=${rect.height},q=2`,
     base64(pixels.name),
   );
 }

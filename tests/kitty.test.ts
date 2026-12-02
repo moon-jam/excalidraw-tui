@@ -32,7 +32,9 @@ describe("graphics protocol", () => {
 
   it("overwrites a rectangle of an image's first frame without blending", () => {
     const rect = { x: 10, y: 5, width: 8, height: 6 };
-    expect(edit(1, file, rect)).toContain("\x1b_Ga=f,r=1,f=32,X=1,t=t,i=1,x=10,y=5,s=8,v=6,q=2;");
+    expect(edit(1, file, rect)).toContain(
+      "\x1b_Ga=f,r=1,f=32,X=1,C=1,t=t,i=1,x=10,y=5,s=8,v=6,q=2;",
+    );
   });
 });
 
