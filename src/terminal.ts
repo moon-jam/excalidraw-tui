@@ -302,7 +302,6 @@ export class Terminal {
     this.pointer = name;
   }
 
-  // Put text on the system clipboard with OSC 52, which kitty allows by default.
   copy(text: string): void {
     if (!this.active) return;
     this.output.write(this.kitty(copyToClipboard(text)) + this.park());

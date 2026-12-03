@@ -268,7 +268,7 @@ export class Editor {
       scene.drawImage(layer as HTMLCanvasElement, 0, 0);
     }
     scene.globalCompositeOperation = "source-over";
-    this.drawCaret(scene);
+    this.drawCaretAndSelection(scene);
     const { data } = scene.getImageData(0, 0, width, height);
     const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     // Excalidraw's dark theme is a CSS filter on its canvases, which jsdom does not apply.
@@ -503,11 +503,6 @@ export class Editor {
     this.queueFlush();
   }
 
-  // A browser draws the caret and the selected text of the textarea Excalidraw edits text in.
-  // The canvas shows the text itself (see PATCHES in scripts/build.ts), so draw the
-  // caret and the selection over it, placed the way Excalidraw places each line of a text
-  // element: lines lineHeight apart, aligned within the element's width, then rotated, scrolled,
-  // and zoomed with the element.
   // The CSS cursor a browser would show under the pointer. Excalidraw sets the canvas's, and
   // custom image cursors, such as the eraser's, fall back to the keyword after them.
   pointerShape(): string {
@@ -597,7 +592,10 @@ export class Editor {
     return unwrappedIndex(area.value, element.text, nearest);
   }
 
-  private drawCaret(context: CanvasRenderingContext2D): void {
+  // jsdom draws no textarea, so the caret and selection a browser shows over the text being edited
+  // are drawn here, laid out as Excalidraw lays out the element's lines so they line up with the
+  // text. See "Editing text" in docs/architecture.md.
+  private drawCaretAndSelection(context: CanvasRenderingContext2D): void {
     this.caretAt = undefined;
     const area = this.window.document.activeElement;
     const editing = this.window.tui?.editingText();
