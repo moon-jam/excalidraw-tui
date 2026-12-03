@@ -117,7 +117,7 @@ export class Terminal {
     this.waiting.clear();
     if (!this.active) return;
     this.active = false;
-    if (this.pointer !== undefined) this.output.write(this.kitty(pointerShape("<")));
+    if (this.pointer !== undefined) this.output.write(this.kitty(pointerShape()));
     this.pointer = undefined;
     this.output.write(this.kitty(deleteImages()) + LEAVE);
     rmSync(this.frames, { recursive: true, force: true });
@@ -291,14 +291,18 @@ export class Terminal {
     return this.ime ? moveTo(this.ime.row, this.ime.column) : moveTo(this.rows, 1);
   }
 
-  // Put text on the system clipboard with OSC 52, which kitty allows by default.
-  // The mouse pointer's shape, such as crosshair or text, written only when it changes.
+  // The mouse pointer's shape, such as crosshair or text, written only when it changes. default
+  // goes first because a terminal that cannot show a shape keeps the last one it showed: Ghostty
+  // on macOS has no move or diagonal resize pointer, and kept a resize pointer over a shape.
   pointerAs(name: string): void {
     if (!this.active || name === this.pointer) return;
-    this.output.write(this.kitty(pointerShape(this.pointer === undefined ? ">" : "=", name)));
+    const shape =
+      name === "default" ? pointerShape(name) : pointerShape("default") + pointerShape(name);
+    this.output.write(this.kitty(shape));
     this.pointer = name;
   }
 
+  // Put text on the system clipboard with OSC 52, which kitty allows by default.
   copy(text: string): void {
     if (!this.active) return;
     this.output.write(this.kitty(copyToClipboard(text)) + this.park());

@@ -188,10 +188,11 @@ export const LEAVE = [
   `${ESC}[?1049l`,
 ].join("");
 
-// OSC 22, kitty's mouse pointer shapes, named as in CSS: > pushes a shape, = replaces the top
-// one, and < pops back to what the terminal showed before.
-export function pointerShape(operation: ">" | "=" | "<", name = ""): string {
-  return `${ESC}]22;${operation}${name}${ESC}\\`;
+// OSC 22, the mouse pointer's shape, named as in CSS. kitty and Ghostty both set a bare name, and
+// an empty one gives back the terminal's own pointer. kitty's > and < stack is left out, because
+// Ghostty reads ">crosshair" as an unknown name and keeps its pointer.
+export function pointerShape(name = ""): string {
+  return `${ESC}]22;${name}${ESC}\\`;
 }
 
 // OSC 52: set the system clipboard to text.

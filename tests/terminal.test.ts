@@ -240,7 +240,9 @@ describe("inside tmux", () => {
     });
     terminal.pointerAs("crosshair");
     terminal.copy("hi");
-    expect(written.join("")).toContain("\x1bPtmux;\x1b\x1b]22;>crosshair\x1b\x1b\\\x1b\\");
+    expect(written.join("")).toContain(
+      "\x1bPtmux;\x1b\x1b]22;default\x1b\x1b\\\x1b\x1b]22;crosshair\x1b\x1b\\\x1b\\",
+    );
     expect(written.join("")).toContain("\x1bPtmux;\x1b\x1b]52;c;aGk=\x1b\x1b\\\x1b\\");
     terminal.leave();
     expect(unwrapped(written).at(-1)).toBe("^_Ga=d,d=I,i=1,q=2;^\\^_Ga=d,d=I,i=2,q=2;^\\");
@@ -297,9 +299,9 @@ describe("the mouse pointer", () => {
     terminal.pointerAs("pointer");
     terminal.leave();
     expect(written.filter((text) => text.startsWith("\x1b]22;"))).toEqual([
-      "\x1b]22;>crosshair\x1b\\",
-      "\x1b]22;=pointer\x1b\\",
-      "\x1b]22;<\x1b\\",
+      "\x1b]22;default\x1b\\\x1b]22;crosshair\x1b\\",
+      "\x1b]22;default\x1b\\\x1b]22;pointer\x1b\\",
+      "\x1b]22;\x1b\\",
     ]);
   });
 });
