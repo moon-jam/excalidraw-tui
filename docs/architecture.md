@@ -6,11 +6,11 @@ excalidraw-tui shows the real Excalidraw editor inside the kitty terminal. It do
 
 ## The three layers
 
-| Layer           | Code                                   | What it does                                                                                                                                             |
-| --------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| kitty terminal  | (kitty itself)                         | Shows raw RGBA frames with the kitty graphics protocol and reports every key and mouse event in kitty keyboard mode and SGR pixel mouse mode             |
-| Node CLI        | `src/`                                 | Decodes terminal input, runs the Excalidraw page in jsdom, draws Excalidraw's controls, sends frames, saves the file                                     |
-| Excalidraw page | `web/main.tsx`, built into `dist/web/` | The `@excalidraw/excalidraw` editor with two small build-time changes (`PATCHES` in `scripts/build.ts`), plus `window.tui`, a bridge for saving and more |
+| Layer           | Code                                   | What it does                                                                                                                                               |
+| --------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kitty terminal  | (kitty itself)                         | Shows raw RGBA frames with the kitty graphics protocol and reports every key and mouse event in kitty keyboard mode and SGR pixel mouse mode               |
+| Node CLI        | `src/`                                 | Decodes terminal input, runs the Excalidraw page in jsdom, draws Excalidraw's controls, sends frames, saves the file                                       |
+| Excalidraw page | `web/main.tsx`, built into `dist/web/` | The `@excalidraw/excalidraw` editor with a few small build-time changes (`PATCHES` in `scripts/build.ts`), plus `window.tui`, a bridge for saving and more |
 
 ## From a key press to a new frame
 
@@ -79,7 +79,7 @@ Terminal                     tmux                         kitty
 
 A placement made at the cursor would not follow the pane, so the drawing (image 1) gets a virtual placement (`U=1`) and shows through Unicode placeholders: U+10EEEE in each cell of the pane, colored with the image's id, the first cell of each row marked with a row number (`placeholders()` in `src/kitty.ts`). tmux keeps them as text, so the image moves with the pane, hides with its window, and comes back. The controls (image 2) are placed relative to the drawing's placement (`placeOver()`), above it. A new whole drawing replaces image 1 and with it the controls' placement, so `Terminal.draw()` places the controls again.
 
-tmux reports the mouse in cells: it does not know mode 1016 and answers DECRQM with 0, and `InputParser` then puts each cell at the pixel at its center. tmux sends keys in the legacy encoding: printable keys as their bytes, Ctrl and a letter as a control byte, Alt as ESC before the key, with no releases and no answer to the kitty keyboard query, so `InputParser` releases each key as soon as it is pressed. On macOS kitty sends Cmd to tmux as Alt, and Option types characters, so ESC before a key is Cmd there. Without releases, holding Space to pan and the input method handling in [Input methods](#input-methods) do not work, and Ctrl+Shift+Z arrives as Ctrl+Z.
+tmux reports the mouse in cells: it does not know mode 1016 and answers DECRQM with 0, and `InputParser` then puts each cell at the pixel at its center. That pixel can be half a cell from the pointer, while the corner handles and the resize edges of a selected shape are 8 CSS pixels wide and fit between cell centers. So `viewportFor()` puts the longer side of a cell on the viewport as `mouseCellSize`, which the editor sets as `window.__mouseCellSize`, and two of the `PATCHES` hand `resizeTest()`'s handle and edge checks to `web/cells.ts`. It widens both to a cell, reaching into the shape only as far as leaves a cell free across its middle, so some cell over a small shape still drags it; the handles are drawn as before. The rotation handle, an image's edges, and the handles and edges of a selection of several shapes keep Excalidraw's size. tmux sends keys in the legacy encoding: printable keys as their bytes, Ctrl and a letter as a control byte, Alt as ESC before the key, with no releases and no answer to the kitty keyboard query, so `InputParser` releases each key as soon as it is pressed. On macOS kitty sends Cmd to tmux as Alt, and Option types characters, so ESC before a key is Cmd there. Without releases, holding Space to pan and the input method handling in [Input methods](#input-methods) do not work, and Ctrl+Shift+Z arrives as Ctrl+Z.
 
 ## Saving and exporting
 

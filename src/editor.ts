@@ -18,7 +18,13 @@ export const countsFrameMemory = Number(process.versions.node.split(".")[0]) >= 
 // positions are divided by, and the device pixel ratio, so frames come out at width * scale by
 // height * scale, matching the terminal's pixels; frameScale, where set, is the device pixel
 // ratio instead, for frames the terminal stretches over the same cells.
-export type Viewport = { width: number; height: number; scale: number; frameScale?: number };
+export type Viewport = {
+  width: number;
+  height: number;
+  scale: number;
+  frameScale?: number;
+  mouseCellSize?: number;
+};
 
 type EditorOptions = {
   scene: Scene | null;
@@ -156,6 +162,7 @@ export class Editor {
 
   async resize(viewport: Viewport): Promise<void> {
     Object.assign(this.size, viewport);
+    Object.assign(this.window, { __mouseCellSize: viewport.mouseCellSize ?? 0 });
     // The terminal cleared its images, so the next frames must be whole ones.
     this.sent = {};
     this.overlay.forgetPainted();
@@ -929,6 +936,7 @@ async function openPage(options: EditorOptions): Promise<Page> {
   Object.assign(window, {
     __scene: options.scene,
     __view: { transparent: options.transparent ?? false, theme: options.theme ?? "light" },
+    __mouseCellSize: options.viewport.mouseCellSize ?? 0,
   });
   // V8 checks that cached code matches the source and its own version, and rejects it if not.
   const dir = cacheDir();

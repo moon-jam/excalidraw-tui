@@ -109,6 +109,19 @@ const PATCHES = [
     find: /"isMobileBreakpoint",\(\w+,\w+\)=>[^)]*\)/g,
     replace: '"isMobileBreakpoint",()=>!1)',
   },
+  {
+    // resizeTest() in Excalidraw catches a selected shape's handles and resize edges within a few
+    // CSS pixels; inside tmux a mouse report can be half a cell off. These hand both checks to
+    // window.__cells (web/cells.ts), which widens them to a cell.
+    find: /(\w+=\((\w+),\w+,(\w+),(\w+),(\w+),(\w+),\w+,\w+\)=>\{if\(!\3\.selectedElementIds\[\2\.id\]\)return!1;.{0,200}?)return (\w+)\?\w+\(\7,\4,\5\):!1/g,
+    replace:
+      "$1return $7?window.__cells.catchesHandle(window.__mouseCellSize,$7,$4,$5,$2,$6.value):!1",
+  },
+  {
+    find: /let (\w+)=(\w+)\((\w+)\)\?0:(\w+)\/(\w+)\.value,(\w+)=\4\/\5\.value,/g,
+    replace:
+      "let[$1,$6]=$2($3)?[0,$4/$5.value]:window.__cells.edgeReach(window.__mouseCellSize,$3,$5.value,$4),",
+  },
 ];
 const patchExcalidraw: Plugin = {
   name: "patch-excalidraw",
@@ -125,18 +138,28 @@ const patchExcalidraw: Plugin = {
         'export function parseMermaidToExcalidraw() { throw new Error("jsdom cannot lay out mermaid"); }',
       loader: "js",
     }));
+    // Excalidraw's prod build is index.js and hashed chunks; a patch can land in any of them.
+    const found = new Map<RegExp, number>();
+    build.onStart(() => found.clear());
     build.onLoad(
-      { filter: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/]index\.js$/ },
+      { filter: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/][^\\/]+\.js$/ },
       ({ path }) => {
         let source = readFileSync(path, "utf8");
         for (const { find, replace } of PATCHES) {
-          const found = source.match(find)?.length ?? 0;
-          if (found !== 1) throw new Error(`Expected ${find} once in ${path}, found ${found}.`);
+          const count = source.match(find)?.length ?? 0;
+          if (!count) continue;
+          found.set(find, (found.get(find) ?? 0) + count);
           source = source.replace(find, replace);
         }
         return { contents: source, loader: "js" };
       },
     );
+    build.onEnd(() => {
+      for (const { find } of PATCHES) {
+        const count = found.get(find) ?? 0;
+        if (count !== 1) throw new Error(`Expected ${find} once in Excalidraw, found ${count}.`);
+      }
+    });
   },
 };
 

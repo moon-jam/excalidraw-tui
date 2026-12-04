@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DOMWindow } from "jsdom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { domCode, domKey, Editor, type Frame, keyMods, wrappedIndex } from "../src/editor.ts";
+import {
+  domCode,
+  domKey,
+  Editor,
+  type Frame,
+  keyMods,
+  type Viewport,
+  wrappedIndex,
+} from "../src/editor.ts";
 import { decodeMods, InputParser } from "../src/input.ts";
 import { readScene, type Scene, writeScene } from "../src/scene.ts";
 import { Screen } from "./screen.ts";
@@ -17,7 +25,7 @@ let editor: Editor;
 // Excalidraw takes Cmd on macOS and Ctrl elsewhere, as in a browser on this machine.
 const command = process.platform === "darwin" ? 9 : 5;
 
-const open = (scene: Scene | null, viewport = { width: 1000, height: 700, scale: 1 }) =>
+const open = (scene: Scene | null, viewport: Viewport = { width: 1000, height: 700, scale: 1 }) =>
   Editor.open({ scene, viewport, webDir: "dist/web", transparent: true });
 
 beforeAll(async () => {
@@ -1160,5 +1168,102 @@ describe("the caret", () => {
     } finally {
       await fresh.close();
     }
+  });
+});
+
+describe("a mouse that reports cells", () => {
+  it("catches the resize edges and handles within half a cell, and draws the same", async () => {
+    const scene = readScene("tests/fixtures/one-box.excalidraw");
+    const cell = 23;
+    const cases: Record<string, [number, number]> = {
+      "inside the right edge": [674, 500],
+      "outside the right edge": [690, 500],
+      "inside the bottom edge": [600, 534],
+      "outside the bottom edge": [600, 551],
+      "past the bottom right handle": [690, 548],
+      "past the top right handle": [691, 448],
+      "farther out": [700, 500],
+      middle: [640, 500],
+    };
+    const shapes: Record<string, string>[] = [];
+    const drawn: Buffer[] = [];
+    for (const mouseCellSize of [undefined, cell]) {
+      const view = await Editor.open({
+        scene,
+        viewport: { width: 1200, height: 1000, scale: 1, mouseCellSize },
+        webDir: "dist/web",
+        transparent: true,
+      });
+      const frame = await latestFrame(view);
+      const drive = async (bytes: string) => {
+        for (const event of new InputParser().feed(bytes)) await view.input(event);
+      };
+      await drive(`${key(27)}${at(600, 500)}`);
+      drawn.push(frame().data);
+      const seen: Record<string, string> = {};
+      for (const [name, [x, y]] of Object.entries(cases)) {
+        await drive(hover(x, y));
+        seen[name] = view.pointerShape();
+      }
+      shapes.push(seen);
+      view.close();
+    }
+    expect(shapes).toEqual([
+      {
+        "inside the right edge": "move",
+        "outside the right edge": "default",
+        "inside the bottom edge": "move",
+        "outside the bottom edge": "default",
+        "past the bottom right handle": "default",
+        "past the top right handle": "default",
+        "farther out": "default",
+        middle: "move",
+      },
+      {
+        "inside the right edge": "ew-resize",
+        "outside the right edge": "ew-resize",
+        "inside the bottom edge": "ns-resize",
+        "outside the bottom edge": "ns-resize",
+        "past the bottom right handle": "nwse-resize",
+        "past the top right handle": "nesw-resize",
+        "farther out": "default",
+        middle: "move",
+      },
+    ]);
+    expect(drawn[1]).toEqual(drawn[0]);
+  });
+
+  it("leaves a cell to drag a short text just typed", async () => {
+    const view = await open(null, { width: 1200, height: 1000, scale: 1, mouseCellSize: 20 });
+    const parser = new InputParser();
+    parser.cell = { width: 9, height: 20 };
+    const drive = async (bytes: string) => {
+      for (const event of parser.feed(bytes)) await view.input(event);
+    };
+    const press = (column: number, row: number) =>
+      `\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`;
+    await drive(`${key(116)}${press(51, 21)}`);
+    await view.input({ kind: "text", text: "hello", paste: false });
+    await drive(key(27));
+    const [typed] = JSON.parse(await view.serialize()).elements as Shape[];
+    // The text's top sits on the clicked cell's center, so the cell below holds its lower half.
+    await drive(`\x1b[<0;53;22M\x1b[<32;58;22M\x1b[<0;58;22m`);
+    const [moved] = JSON.parse(await view.serialize()).elements as Shape[];
+    expect(moved?.x).toBe((typed?.x ?? 0) + 45);
+    view.close();
+  });
+
+  it("takes a new cell size on resize", async () => {
+    const viewport = { width: 1200, height: 1000, scale: 1 };
+    const view = await open(readScene("tests/fixtures/one-box.excalidraw"), viewport);
+    const drive = async (bytes: string) => {
+      for (const event of new InputParser().feed(bytes)) await view.input(event);
+    };
+    await drive(`${key(27)}${at(600, 500)}${hover(690, 500)}`);
+    const before = view.pointerShape();
+    await view.resize({ ...viewport, mouseCellSize: 23 });
+    await drive(hover(691, 500));
+    expect([before, view.pointerShape()]).toEqual(["default", "ew-resize"]);
+    view.close();
   });
 });
