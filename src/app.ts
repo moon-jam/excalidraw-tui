@@ -15,6 +15,7 @@ const HELP = "Ctrl+S save  Ctrl+Q quit";
 export function viewportFor(
   capabilities: Pick<Capabilities, "textArea" | "cell">,
   rows: number,
+  columns: number,
   scale?: number,
 ): Viewport {
   const { textArea, cell } = capabilities;
@@ -22,9 +23,12 @@ export function viewportFor(
     throw new Error("The terminal did not report its size in pixels.");
   }
   const s = scale ?? (cell.height >= 28 ? 2 : 1);
+  // The images span the cells, which can be narrower than the window: iTerm2's window width
+  // counts its side margins, so a frame that wide was squeezed and clicks landed off.
+  const imageWidth = Math.min(textArea.width, columns * cell.width);
   const imageHeight = Math.min(textArea.height, (rows - 1) * cell.height);
   return {
-    width: Math.floor(textArea.width / s),
+    width: Math.floor(imageWidth / s),
     height: Math.floor(imageHeight / s),
     scale: s,
   };
@@ -32,8 +36,8 @@ export function viewportFor(
 
 // Where frames go out whole, one frame pixel per CSS pixel, which the terminal stretches over
 // the cells: WezTerm read a whole retina frame in 145 ms, and one a quarter the size in 40 ms.
-function editorViewport(capabilities: Capabilities, rows: number, scale?: number): Viewport {
-  const viewport = viewportFor(capabilities, rows, scale);
+function editorViewport(capabilities: Capabilities, terminal: Terminal, scale?: number): Viewport {
+  const viewport = viewportFor(capabilities, terminal.rows, terminal.columns, scale);
   return capabilities.frameEdits ? viewport : { ...viewport, frameScale: 1 };
 }
 
@@ -96,7 +100,7 @@ export async function run(file: string | undefined, options: AppOptions): Promis
     if (!capabilities.graphics) throw new Error(noImages());
     opening = Editor.open({
       scene,
-      viewport: editorViewport(capabilities, terminal.rows, options.scale),
+      viewport: editorViewport(capabilities, terminal, options.scale),
       webDir: options.webDir,
       transparent: true,
       theme: (capabilities.backgroundLuminance ?? 0) < 0.5 ? "dark" : "light",
@@ -231,7 +235,7 @@ async function session(
           capabilities = await terminal.query();
           // The old images and status line were placed for the old size; start from a clean screen.
           terminal.clear();
-          await editor.resize(editorViewport(capabilities, terminal.rows, scale));
+          await editor.resize(editorViewport(capabilities, terminal, scale));
           await show();
         })
         .catch(reject);

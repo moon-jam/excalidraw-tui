@@ -53,7 +53,7 @@ describe("viewport", () => {
       textArea: { width: 2400, height: 1600 },
       cell: { width: 18, height: 40 },
     };
-    expect(viewportFor(capabilities, 40, undefined)).toEqual({
+    expect(viewportFor(capabilities, 40, 200, undefined)).toEqual({
       width: 1200,
       height: 780,
       scale: 2,
@@ -66,11 +66,20 @@ describe("viewport", () => {
       textArea: { width: 1200, height: 800 },
       cell: { width: 9, height: 20 },
     };
-    expect(viewportFor(capabilities, 40, 1).scale).toBe(1);
+    expect(viewportFor(capabilities, 40, 200, 1).scale).toBe(1);
+  });
+
+  it("spans the cells when the window is wider, as iTerm2's is with its margins", () => {
+    const capabilities = {
+      graphics: true,
+      textArea: { width: 587, height: 412 },
+      cell: { width: 7, height: 15 },
+    };
+    expect(viewportFor(capabilities, 25, 80)).toEqual({ width: 560, height: 360, scale: 1 });
   });
 
   it("refuses a terminal that did not report pixel sizes", () => {
-    expect(() => viewportFor({}, 40)).toThrow(/pixels/);
+    expect(() => viewportFor({}, 40, 80)).toThrow(/pixels/);
   });
 });
 

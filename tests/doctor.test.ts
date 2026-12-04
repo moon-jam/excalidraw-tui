@@ -23,7 +23,7 @@ const sawAll: Seen = {
   clipboard: true,
 };
 // A window 24 rows high.
-const window = { tmux: false, rows: 24 };
+const window = { tmux: false, rows: 24, columns: 80 };
 const marks = (lines: string[]) => lines.map((line) => line.trim().split(" ")[0]);
 
 describe("the doctor's summary", () => {

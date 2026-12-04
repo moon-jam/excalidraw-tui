@@ -17,12 +17,12 @@ export type Seen = {
 type Line = { mark: "ok" | "fallback" | "missing" | "unknown"; text: string };
 
 // One line per feature excalidraw-tui needs, saying what it will do here, and whether it starts.
-export type Window = { tmux: boolean; rows: number; scale?: number };
+export type Window = { tmux: boolean; rows: number; columns: number; scale?: number };
 
 export function summary(
   capabilities: Capabilities,
   seen: Seen,
-  { tmux, rows, scale }: Window,
+  { tmux, rows, columns, scale }: Window,
 ): { lines: string[]; starts: boolean } {
   const c = capabilities;
   const lines: Line[] = [];
@@ -53,7 +53,7 @@ export function summary(
 
   let starts = c.graphics;
   try {
-    const viewport = viewportFor(c, rows, scale);
+    const viewport = viewportFor(c, rows, columns, scale);
     const { textArea, cell } = c as Required<Capabilities>;
     add(
       "ok",
@@ -166,7 +166,7 @@ export async function look(
   seen: Seen,
   { scale, timeoutMs = QUESTION_MS }: { scale?: number; timeoutMs?: number } = {},
 ): Promise<void> {
-  const viewport = viewportFor(capabilities, terminal.rows, scale);
+  const viewport = viewportFor(capabilities, terminal.rows, terminal.columns, scale);
   const width = viewport.width * viewport.scale;
   const height = viewport.height * viewport.scale;
   const unit = Math.floor(Math.min(width, height) / 6);
@@ -256,7 +256,7 @@ export async function doctor(scale?: number): Promise<boolean> {
     for (const signal of SIGNALS) process.off(signal, onSignal);
   }
   const tmux = Boolean(process.env.TMUX);
-  const window = { tmux, rows: terminal.rows, scale };
+  const window = { tmux, rows: terminal.rows, columns: terminal.columns, scale };
   const { lines, starts } = summary(capabilities, seen, window);
   const program = process.env.TERM_PROGRAM ?? process.env.TERM ?? "unknown terminal";
   const version = process.env.TERM_PROGRAM_VERSION ?? "";
