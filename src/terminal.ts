@@ -24,6 +24,7 @@ import {
   SHARED_MEMORY_PROBE,
   statusLine,
   transmit,
+  X11_POINTERS,
 } from "./kitty.ts";
 import { type SharedMemory, sharedMemory } from "./shm.ts";
 
@@ -67,6 +68,7 @@ export class Terminal {
   // Inside tmux, where kitty's sequences go through passthrough and images show through
   // Unicode placeholders, so the drawing must be placed before the controls go over it.
   private tmux: boolean;
+  private x11Pointers: boolean;
   private sceneShown = false;
   private controlsSent = false;
 
@@ -76,15 +78,18 @@ export class Terminal {
   constructor(
     input = process.stdin,
     output = process.stdout,
-    options: { shm?: SharedMemory; tmux?: boolean } = {
+    options: { shm?: SharedMemory; tmux?: boolean; x11Pointers?: boolean } = {
       shm: sharedMemory(),
       tmux: Boolean(process.env.TMUX),
+      // Inside tmux, TERM_PROGRAM names tmux, while LC_TERMINAL still names iTerm2.
+      x11Pointers: process.env.LC_TERMINAL === "iTerm2" || process.env.TERM_PROGRAM === "iTerm.app",
     },
   ) {
     this.input = input;
     this.output = output;
     this.shm = options.shm;
     this.tmux = options.tmux ?? false;
+    this.x11Pointers = options.x11Pointers ?? false;
   }
 
   private kitty(sequence: string): string {
@@ -291,13 +296,17 @@ export class Terminal {
     return this.ime ? moveTo(this.ime.row, this.ime.column) : moveTo(this.rows, 1);
   }
 
-  // The mouse pointer's shape, such as crosshair or text, written only when it changes. default
-  // goes first because a terminal that cannot show a shape keeps the last one it showed: Ghostty
-  // on macOS has no move or diagonal resize pointer, and kept a resize pointer over a shape.
+  // The mouse pointer's shape, such as crosshair or text, written only when it changes. Outside
+  // iTerm2, default goes first because a terminal that cannot show a shape keeps the last one it
+  // showed: Ghostty on macOS has no move or diagonal resize pointer, and kept a resize pointer over
+  // a shape.
   pointerAs(name: string): void {
     if (!this.active || name === this.pointer) return;
-    const shape =
-      name === "default" ? pointerShape(name) : pointerShape("default") + pointerShape(name);
+    const shape = this.x11Pointers
+      ? pointerShape(X11_POINTERS[name] ?? "left_ptr")
+      : name === "default"
+        ? pointerShape(name)
+        : pointerShape("default") + pointerShape(name);
     this.output.write(this.kitty(shape));
     this.pointer = name;
   }

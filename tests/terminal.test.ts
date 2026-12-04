@@ -7,7 +7,7 @@ import type { SharedMemory } from "../src/shm.ts";
 import { Terminal } from "../src/terminal.ts";
 
 // A terminal on fake streams, 80x24 cells, that records what the CLI writes.
-function fake(options: { shm?: SharedMemory; tmux?: boolean } = {}) {
+function fake(options: { shm?: SharedMemory; tmux?: boolean; x11Pointers?: boolean } = {}) {
   const written: string[] = [];
   const input = Object.assign(new EventEmitter(), {
     setRawMode: () => input,
@@ -303,5 +303,18 @@ describe("the mouse pointer", () => {
       "\x1b]22;default\x1b\\\x1b]22;pointer\x1b\\",
       "\x1b]22;\x1b\\",
     ]);
+  });
+
+  it("names shapes as iTerm2 knows them, and the arrow for those it lacks", () => {
+    const { terminal, written } = fake({ x11Pointers: true });
+    terminal.pointerAs("pointer");
+    terminal.pointerAs("move");
+    terminal.pointerAs("ew-resize");
+    expect(written.filter((text) => text.startsWith("\x1b]22;"))).toEqual([
+      "\x1b]22;hand2\x1b\\",
+      "\x1b]22;left_ptr\x1b\\",
+      "\x1b]22;sb_h_double_arrow\x1b\\",
+    ]);
+    terminal.leave();
   });
 });

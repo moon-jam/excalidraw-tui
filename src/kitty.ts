@@ -188,6 +188,18 @@ export const LEAVE = [
   `${ESC}[?1049l`,
 ].join("");
 
+// iTerm2 reads OSC 22 only as one of a fixed set of X11 cursor names, and shows the arrow for any
+// other name. The set is the table in screenSetPointerShape in iTerm2's PTYSession.m, as of 3.6.6:
+// https://github.com/gnachman/iTerm2/blob/v3.6.6/sources/PTYSession.m#L15322-L15344
+export const X11_POINTERS: Record<string, string> = {
+  default: "left_ptr",
+  text: "xterm",
+  pointer: "hand2",
+  crosshair: "crosshair",
+  "ew-resize": "sb_h_double_arrow",
+  "ns-resize": "sb_v_double_arrow",
+};
+
 // OSC 22, the mouse pointer's shape, named as in CSS. kitty and Ghostty both set a bare name, and
 // an empty one gives back the terminal's own pointer. kitty's > and < stack is left out, because
 // Ghostty reads ">crosshair" as an unknown name and keeps its pointer.
