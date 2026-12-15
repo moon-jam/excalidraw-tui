@@ -20,10 +20,12 @@ But if you just want Excalidraw itself in the terminal or find something cool to
 - kitty or Ghostty; it is also compatible with tmux 3.3 or later
 - Node.js 24 or later, or Bun 1.4.4 or later. Node.js 22 also works, but it takes more CPU when you drag, because its V8 does not have an option that excalidraw-tui uses to run garbage collection less often.
 
-It works best in kitty and Ghostty. Other terminals that support the kitty graphics protocol can run it too, but not as well:
+It works best in kitty and Ghostty. On macOS, Ghostty can't show the move and diagonal resize pointers yet, so the pointer stays an arrow over a selected shape and at its corners ([discussion](https://github.com/ghostty-org/ghostty/discussions/15456)).
 
-- iTerm2 can't update part of an image, so excalidraw-tui redraws the whole window on every change. It is usable, but a bit slower and blurrier, and the mouse pointer doesn't change its shape.
-- WezTerm has the same problem, and it is also slow to show each image, so drawing lags. It is fine for viewing a drawing. You can turn on `enable_kitty_keyboard` in its config to get full keyboard support.
+Other terminals that support the kitty graphics protocol can run it too, but not as well:
+
+- iTerm2 can't update part of an image, so excalidraw-tui redraws the whole window on every change. As a result, drawing is a bit slower and blurrier. iTerm2 also knows fewer pointer names, so the mouse pointer only changes to some shapes, such as the hand and the resize arrows.
+- WezTerm has the same problem, and it is also slow to show each image, so drawing lags. It is fine for viewing a drawing. The mouse pointer doesn't change its shape, because WezTerm doesn't support pointer shapes. You can turn on `enable_kitty_keyboard` in its config to get full keyboard support.
 - VS Code's terminal, Terminal.app, and Alacritty can't show the images, so excalidraw-tui doesn't work there.
 
 Other terminals haven't been tried yet. To see whether yours can run it, run `excalidraw-tui doctor` in it. It asks the terminal what excalidraw-tui needs, draws a few squares, asks what you see, and tells you what works and what excalidraw-tui does instead. Please include its output when you report a problem with a terminal.
@@ -102,6 +104,10 @@ Probably not coming:
 - Embedded web pages: they need a browser.
 - Live collaboration: it needs the network, and excalidraw-tui does not connect to it.
 - Text to diagram, Excalidraw's AI that draws a diagram from a description: it needs the network too.
+
+Planned:
+
+- Custom keyboard shortcuts. Some Excalidraw shortcuts conflict with the terminal's own, so they never reach excalidraw-tui. For example, Cmd+Enter edits the points of a line in Excalidraw, but it opens a new window in kitty and toggles full screen in Ghostty. For now, right-click the line and choose "Edit line".
 
 ### Inside tmux
 
