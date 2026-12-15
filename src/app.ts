@@ -13,7 +13,7 @@ const HELP = "Ctrl+S save  Ctrl+Q quit";
 
 // Retina screens report about twice the pixels per cell, so render at scale 2 there.
 export function viewportFor(
-  capabilities: Pick<Capabilities, "textArea" | "cell">,
+  capabilities: Pick<Capabilities, "textArea" | "cell" | "pixelMouse">,
   rows: number,
   columns: number,
   scale?: number,
@@ -31,6 +31,7 @@ export function viewportFor(
     width: Math.floor(imageWidth / s),
     height: Math.floor(imageHeight / s),
     scale: s,
+    mouseCellSize: capabilities.pixelMouse ? undefined : Math.max(cell.width, cell.height) / s,
   };
 }
 

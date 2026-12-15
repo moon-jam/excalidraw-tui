@@ -52,6 +52,7 @@ describe("viewport", () => {
       graphics: true,
       textArea: { width: 2400, height: 1600 },
       cell: { width: 18, height: 40 },
+      pixelMouse: true,
     };
     expect(viewportFor(capabilities, 40, 200, undefined)).toEqual({
       width: 1200,
@@ -65,6 +66,7 @@ describe("viewport", () => {
       graphics: true,
       textArea: { width: 1200, height: 800 },
       cell: { width: 9, height: 20 },
+      pixelMouse: true,
     };
     expect(viewportFor(capabilities, 40, 200, 1).scale).toBe(1);
   });
@@ -74,12 +76,22 @@ describe("viewport", () => {
       graphics: true,
       textArea: { width: 587, height: 412 },
       cell: { width: 7, height: 15 },
+      pixelMouse: true,
     };
     expect(viewportFor(capabilities, 25, 80)).toEqual({ width: 560, height: 360, scale: 1 });
   });
 
+  it("gives the mouse cell in CSS pixels where the mouse reports cells, as inside tmux", () => {
+    const capabilities = {
+      textArea: { width: 2400, height: 1600 },
+      cell: { width: 18, height: 40 },
+      pixelMouse: false,
+    };
+    expect(viewportFor(capabilities, 40, 200).mouseCellSize).toBe(20);
+  });
+
   it("refuses a terminal that did not report pixel sizes", () => {
-    expect(() => viewportFor({}, 40, 80)).toThrow(/pixels/);
+    expect(() => viewportFor({ pixelMouse: true }, 40, 80)).toThrow(/pixels/);
   });
 });
 

@@ -2,6 +2,7 @@ import { Excalidraw, exportToBlob, getSceneVersion, serializeAsJSON } from "@exc
 import type { ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
+import { catchesHandle, edgeReach } from "./cells.ts";
 
 type View = { transparent: boolean; theme: "light" | "dark" };
 type SceneData = { appState?: Partial<AppState> } & Record<string, unknown>;
@@ -10,9 +11,14 @@ declare global {
   interface Window {
     __scene?: SceneData | null;
     __view?: View;
+    __mouseCellSize: number;
+    __cells: { edgeReach: typeof edgeReach; catchesHandle: typeof catchesHandle };
     tui?: Bridge;
   }
 }
+
+// Read by the PATCHES in scripts/build.ts from Excalidraw's resizeTest().
+window.__cells = { edgeReach, catchesHandle };
 
 type Bridge = {
   serialize(): string;
